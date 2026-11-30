@@ -11,6 +11,7 @@ import VerifierCertificat from "./VerifierCertificat";
 import TableauDeBord from "./TableauDeBord";
 import VueCartographie from "./VueCartographie";
 import ParcellesEnAttente from "./ParcellesEnAttente";
+import ConservationFonciere from "./conservation/ConservationFonciere";
 import { telechargerTitreFoncier } from "./lib/pdfTitreFoncier";
 import ValidationMinistere from "./ValidationMinistere";
 import RegistreCartes from "./RegistreCartes";
@@ -129,6 +130,7 @@ const NAV = [
   { id: "brigade_dashboard", label: "Pilotage Brigade", icon: Compass },
   { id: "parcelles_attente", label: "Parcelles en attente", icon: CheckCircle2 },
   { id: "validation_ministere", label: "Validation Ministère", icon: Gavel },
+  { id: "conservation_fonciere", label: "Conservation foncière", icon: Landmark },
   { id: "titres", label: "Titres fonciers", icon: FileStack },
   { id: "cartes", label: "Cartes foncières", icon: CreditCard },
   { id: "cartes_page", label: "Registre des cartes", icon: CreditCard },
@@ -175,7 +177,8 @@ const NAV = [
 
 const USERS = [
   { username: "topographie", password: "topo2026", nom: "F. Ngoma", service: "Brigade Topographique (Cadastre)", views: ["topographe", "messagerie", "parcelles_attente", "mode_terrain", "cartographie", "brigade_dashboard", "cadastre"] },
-  { username: "conservation", password: "titres2026", nom: "R. Ondongo", service: "Conservation foncière", views: ["messagerie", "parcelles_attente", "cartes_page", "cartographie", "titres", "cartes"] },
+  { username: "conservation", password: "titres2026", nom: "R. Ondongo", service: "Conservation foncière", views: ["conservation_fonciere", "messagerie", "parcelles_attente", "cartes_page", "cartographie", "titres", "cartes"] },
+  { username: "instructeur", password: "instruct2026", nom: "A. Mavoungou", service: "Conservation foncière — Agent instructeur", views: ["conservation_fonciere", "messagerie"], roleConservation: "instructeur" },
   { username: "domaine", password: "domaine2026", nom: "P. Massamba", service: "Direction du Domaine Public", views: ["messagerie", "cartographie", "domaine"] },
   { username: "guichet", password: "guichet2026", nom: "S. Bakala", service: "Guichet unique", views: ["guichet_demandes", "messagerie"] },
     { username: "topographe", password: "topo2026", nom: "Agent Topographe", service: "Brigade Topographique", views: ["topographe", "messagerie"] },
@@ -189,7 +192,7 @@ const USERS = [
   { username: "cofina", password: "cofina2026", nom: "Agent COFINA", service: "COFINA — Partenaire bancaire (Sécuri-Gage)", views: ["messagerie", "aml_banque", "journal_banque", "tableau_bord", "mes_contentieux", "mes_agents", "portefeuille", "securigage"], banque: "COFINA", compteId: "CPT-COFINA" },
   { username: "tribunal", password: "tribunal2026", nom: "Juge — Chambre civile", service: "Tribunal de Grande Instance (Chambre civile)", views: ["messagerie", "tgi_commandements", "gels_judiciaires", "mes_contentieux", "dossiers_tribunal", "mes_agents", "portefeuille", "judiciaire"], compteId: "CPT-TGI" },
   { username: "huissier.test@sigef.cg", password: "huissier2026", nom: "Me. Jean Huissier", service: "Huissier de justice (Etude 001)", views: ["messagerie", "huissier_dashboard", "huissier_mandats", "huissier_mesures", "huissier_commandements"], isHuissier: true },
-  { username: "ministre", password: "ministre2026", nom: "Le Ministre", service: "Cabinet du Ministre", views: ["messagerie", "validation_ministere", "cartographie", "dashboard", "cadastre", "titres", "cartes", "domaine", "guichet", "guichet_externe", "workflow", "dossiers_contentieux", "tresor", "comptes", "audit", "rh", "rapports", "carte_nationale", "assistant_ia", "laboratoire", "securigage", "judiciaire", "aml"], readOnly: true },
+  { username: "ministre", password: "ministre2026", nom: "Le Ministre", service: "Cabinet du Ministre", views: ["messagerie", "conservation_fonciere", "validation_ministere", "cartographie", "dashboard", "cadastre", "titres", "cartes", "domaine", "guichet", "guichet_externe", "workflow", "dossiers_contentieux", "tresor", "comptes", "audit", "rh", "rapports", "carte_nationale", "assistant_ia", "laboratoire", "securigage", "judiciaire", "aml"], readOnly: true },
 ];
 
 function rectsOverlap(a, b) {
@@ -1100,6 +1103,8 @@ export default function SigefApp() {
           )}
 
           {view === "titres" && <Titres parcelles={parcelles} dossiers={dossiers} />}
+
+          {view === "conservation_fonciere" && currentUser.views.includes("conservation_fonciere") && <ConservationFonciere currentUser={currentUser} />}
           {view === "parcelles_attente" && <ParcellesEnAttente parcelles={parcelles} onRafraichir={() => window.location.reload()} />}
           {view === "validation_ministere" && <ValidationMinistere parcelles={parcelles} onRafraichir={() => window.location.reload()} />}
 
