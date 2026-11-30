@@ -11,6 +11,7 @@ import VerifierCertificat from "./VerifierCertificat";
 import TableauDeBord from "./TableauDeBord";
 import VueCartographie from "./VueCartographie";
 import ParcellesEnAttente from "./ParcellesEnAttente";
+import RegisseurAcces from "./regisseur/RegisseurAcces";
 import ConservationFonciere from "./conservation/ConservationFonciere";
 import { telechargerTitreFoncier } from "./lib/pdfTitreFoncier";
 import ValidationMinistere from "./ValidationMinistere";
@@ -131,6 +132,7 @@ const NAV = [
   { id: "parcelles_attente", label: "Parcelles en attente", icon: CheckCircle2 },
   { id: "validation_ministere", label: "Validation Ministère", icon: Gavel },
   { id: "conservation_fonciere", label: "Conservation foncière", icon: Landmark },
+  { id: "regisseur_acces", label: "Régisseur des Accès Professionnels", icon: Landmark },
   { id: "titres", label: "Titres fonciers", icon: FileStack },
   { id: "cartes", label: "Cartes foncières", icon: CreditCard },
   { id: "cartes_page", label: "Registre des cartes", icon: CreditCard },
@@ -178,6 +180,7 @@ const NAV = [
 const USERS = [
   { username: "topographie", password: "topo2026", nom: "F. Ngoma", service: "Brigade Topographique (Cadastre)", views: ["topographe", "messagerie", "parcelles_attente", "mode_terrain", "cartographie", "brigade_dashboard", "cadastre"] },
   { username: "conservation", password: "titres2026", nom: "R. Ondongo", service: "Conservation foncière", views: ["conservation_fonciere", "messagerie", "parcelles_attente", "cartes_page", "cartographie", "titres", "cartes"] },
+  { username: "regisseur", password: "regisseur2026", nom: "Régisseur des Accès Professionnels", service: "Régie des Accès Professionnels", views: ["regisseur_acces", "messagerie"] },
   { username: "instructeur", password: "instruct2026", nom: "A. Mavoungou", service: "Conservation foncière — Agent instructeur", views: ["conservation_fonciere", "messagerie"], roleConservation: "instructeur" },
   { username: "domaine", password: "domaine2026", nom: "P. Massamba", service: "Direction du Domaine Public", views: ["messagerie", "cartographie", "domaine"] },
   { username: "guichet", password: "guichet2026", nom: "S. Bakala", service: "Guichet unique", views: ["guichet_demandes", "messagerie"] },
@@ -1103,6 +1106,8 @@ export default function SigefApp() {
           )}
 
           {view === "titres" && <Titres parcelles={parcelles} dossiers={dossiers} />}
+
+          {view === "regisseur_acces" && currentUser.views.includes("regisseur_acces") && <RegisseurAcces currentUser={currentUser} />}
 
           {view === "conservation_fonciere" && currentUser.views.includes("conservation_fonciere") && <ConservationFonciere currentUser={currentUser} />}
           {view === "parcelles_attente" && <ParcellesEnAttente parcelles={parcelles} onRafraichir={() => window.location.reload()} />}
