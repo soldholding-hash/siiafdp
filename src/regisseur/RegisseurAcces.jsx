@@ -25,11 +25,37 @@ export default function RegisseurAcces({ currentUser, supabase }) {
   const [filtre, setFiltre] = useState({ type: "", statut: "", q: "" });
   const [modal, setModal] = useState(null); // { kind, id }
   const peut = can(role, "ecriture");
+  const [synchro, setSynchro] = useState(supabase ? "chargement" : "local");
+  const charge = useRef(!supabase);
+  const pousser = useCallback(async (etat) => {
+    if (!supabase || !charge.current || actor.role !== "regisseur") return;
+    try {
+      const { error } = await supabase.from("regisseur_registre").upsert({ id: 1, etat, maj: new Date().toISOString() });
+      setSynchro(error ? "local" : "serveur");
+    } catch (e) { setSynchro("local"); }
+  }, [supabase, actor.role]);
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let vivant = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from("regisseur_registre").select("etat").eq("id", 1).maybeSingle();
+        if (!vivant) return;
+        if (error) { charge.current = false; setSynchro("local"); return; }
+        if (data && data.etat && data.etat.version === 1 && Array.isArray(data.etat.structures) && Array.isArray(data.etat.audit)) {
+          ref.current = data.etat; setState(data.etat); sauver(data.etat); charge.current = true; setSynchro("serveur");
+        } else {
+          charge.current = true; await pousser(ref.current);
+        }
+      } catch (e) { if (vivant) { charge.current = false; setSynchro("local"); } }
+    })();
+    return () => { vivant = false; };
+  }, [supabase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (!flash) return undefined; const t = setTimeout(() => setFlash(null), 7000); return () => clearTimeout(t); }, [flash]);
   const act = useCallback((name, payload, message) => {
     const res = run(ref.current, actor, name, payload);
-    ref.current = res.state; setState(res.state); sauver(res.state);
+    ref.current = res.state; setState(res.state); sauver(res.state); if (res.ok) pousser(res.state);
     setFlash(res.ok ? { ok: true, text: message } : { ok: false, text: res.error });
     return res;
   }, [actor]);
@@ -71,7 +97,7 @@ export default function RegisseurAcces({ currentUser, supabase }) {
     return act("statut", { id: st.id, ...p }, message || (p.statut === "suspendu" ? "Accès suspendu." : "Accès activé."));
   }
   const reinit = () => {
-    const s = seedState(); ref.current = s; setState(s); sauver(s); setTab("tableau"); setFiltre({ type: "", statut: "", q: "" }); setModal(null); setConfirmReinit(false);
+    const s = seedState(); ref.current = s; setState(s); sauver(s); pousser(s); setTab("tableau"); setFiltre({ type: "", statut: "", q: "" }); setModal(null); setConfirmReinit(false);
     setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
   };
 
@@ -112,6 +138,7 @@ export default function RegisseurAcces({ currentUser, supabase }) {
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={peut ? "emerald" : "stone"}>{peut ? "Régisseur — plein accès" : "Lecture seule"}</Badge>
+          {supabase && <Badge tone={synchro === "serveur" ? "emerald" : synchro === "chargement" ? "stone" : "amber"} className="font-mono">{synchro === "serveur" ? "Enregistré sur le serveur" : synchro === "chargement" ? "Connexion au serveur…" : "Enregistrement local seulement"}</Badge>}
           {peut && <Btn kind="ghost" onClick={() => setConfirmReinit(true)} title="Remet les données de démonstration à zéro">Réinitialiser la démo</Btn>}
         </div>
       </div>
