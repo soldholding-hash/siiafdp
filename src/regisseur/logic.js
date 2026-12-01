@@ -118,7 +118,7 @@ const ACTIONS = {
       id: ref, ref, type: p.type, raison: p.raison.trim(), agrement: p.agrement.trim(), ville: p.ville.trim(), adresse: p.adresse.trim(),
       telephone: p.telephone.trim(), email: p.email.trim(),
       admin: { nom: p.admin.nom.trim(), prenom: p.admin.prenom.trim(), fonction: p.admin.fonction.trim(), email: p.admin.email.trim(), identifiant: p.admin.identifiant, mdpHash: hashMdp(p.admin.identifiant, p.admin.motDePasse), changerMdp: true },
-      formule: p.formule, solde: Number(p.solde), droits: [...p.droits], statut: p.activer === false ? "attente" : "actif", creeLe: ts.slice(0, 10), recharges: Number(p.solde) > 0 ? [{ date: ts.slice(0, 10), montant: Number(p.solde), motif: "Dotation initiale" }] : [],
+      formule: p.formule, solde: Number(p.solde), droits: [...p.droits], statut: p.activer === false ? "attente" : "actif", creeLe: ts.slice(0, 10), serveur: !!p.serveur, recharges: Number(p.solde) > 0 ? [{ date: ts.slice(0, 10), montant: Number(p.solde), motif: "Dotation initiale" }] : [],
     };
     s.structures.push(st);
     journal(s, a, "creation", ref, `Création du compte ${TYPES[p.type].label} « ${st.raison} » — formule ${FORMULES[p.formule].label}, solde initial ${st.solde} crédits, ${st.droits.length} habilitations`, ts);

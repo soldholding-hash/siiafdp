@@ -15,7 +15,7 @@ function sauver(s) { try { window.localStorage.setItem(KEY, JSON.stringify(s)); 
 const VIDE = () => ({ type: "", raison: "", agrement: "", ville: "", adresse: "", telephone: "", email: "", admin: { nom: "", prenom: "", fonction: "", email: "", identifiant: "", motDePasse: "" }, formule: "professionnel", solde: FORMULES.professionnel.credits, droits: [], activer: true });
 const genMdp = () => { const c = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const a = new Uint32Array(12); (window.crypto || { getRandomValues: (x) => x.map(() => Math.random() * 4e9) }).getRandomValues(a); return Array.from(a, (v) => c[v % c.length]).join("") + "!"; };
 
-export default function RegisseurAcces({ currentUser }) {
+export default function RegisseurAcces({ currentUser, supabase }) {
   const role = roleFromUser(currentUser);
   const actor = useMemo(() => ({ nom: currentUser.nom, role }), [currentUser.nom, role]);
   const [state, setState] = useState(charger);
@@ -34,6 +34,42 @@ export default function RegisseurAcces({ currentUser }) {
     return res;
   }, [actor]);
   const [confirmReinit, setConfirmReinit] = useState(false);
+  const emailCompte = (st) => `${st.admin.identifiant}@siiafdp.cg`;
+  const meta = (st) => ({ structure: true, type: st.type, raison: st.raison, ref: st.ref, droits: st.droits, formule: st.formule, compteId: `CPT-${st.ref}` });
+  async function serveur(fn) {
+    if (!supabase) return { ok: true };
+    try { const { error } = await fn(); return error ? { ok: false, error: error.message } : { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  }
+  const echec = (texte) => { setFlash({ ok: false, text: texte }); return { ok: false, error: texte }; };
+  async function creer(f) {
+    const essai = run(ref.current, actor, "creer", f);
+    if (!essai.ok) return echec(essai.error);
+    const st = essai.data.structure;
+    if (supabase) {
+      let r = await serveur(() => supabase.rpc("regisseur_creer_compte", { p_identifiant: f.admin.identifiant, p_mot_de_passe: f.admin.motDePasse, p_nom: `${f.admin.prenom} ${f.admin.nom}`, p_compte_id: `CPT-${st.ref}`, p_meta: meta(st) }));
+      if (!r.ok) return echec(`Compte non créé sur le serveur : ${r.error}`);
+      if (f.activer === false) await serveur(() => supabase.rpc("regisseur_statut_compte", { p_identifiant: f.admin.identifiant, p_actif: false }));
+    }
+    return act("creer", { ...f, serveur: !!supabase }, `Compte « ${f.raison} » créé${f.activer ? " et activé" : " — en attente d'activation"}. Identifiant de connexion : ${f.admin.identifiant}.`);
+  }
+  async function changerDroits(st, p) {
+    const essai = run(ref.current, actor, "droits", { id: st.id, ...p });
+    if (!essai.ok) return echec(essai.error);
+    if (supabase && st.serveur) {
+      const r = await serveur(() => supabase.rpc("regisseur_maj_compte", { p_identifiant: st.admin.identifiant, p_meta: { droits: p.droits, formule: p.formule || st.formule } }));
+      if (!r.ok) return echec(`Droits non mis à jour sur le serveur : ${r.error}`);
+    }
+    return act("droits", { id: st.id, ...p }, "Habilitations mises à jour.");
+  }
+  async function changerStatut(st, p, message) {
+    const essai = run(ref.current, actor, "statut", { id: st.id, ...p });
+    if (!essai.ok) return echec(essai.error);
+    if (supabase && st.serveur) {
+      const r = await serveur(() => supabase.rpc("regisseur_statut_compte", { p_identifiant: st.admin.identifiant, p_actif: p.statut === "actif" }));
+      if (!r.ok) return echec(`Accès non modifié sur le serveur : ${r.error}`);
+    }
+    return act("statut", { id: st.id, ...p }, message || (p.statut === "suspendu" ? "Accès suspendu." : "Accès activé."));
+  }
   const reinit = () => {
     const s = seedState(); ref.current = s; setState(s); sauver(s); setTab("tableau"); setFiltre({ type: "", statut: "", q: "" }); setModal(null); setConfirmReinit(false);
     setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
@@ -133,7 +169,7 @@ export default function RegisseurAcces({ currentUser }) {
                   {state.structures.filter((x) => x.statut === "attente").map((x) => (
                     <li key={x.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <div><div className="text-sm">{x.raison}</div><div className="text-xs text-stone-500">{TYPES[x.type].label} — créé le {fmtDate(x.creeLe)}</div></div>
-                      <Btn kind="success" disabled={!peut} title={!peut ? "Réservé au Régisseur" : undefined} onClick={() => act("statut", { id: x.id, statut: "actif" }, `Compte « ${x.raison} » activé.`)}>Activer</Btn>
+                      <Btn kind="success" disabled={!peut} title={!peut ? "Réservé au Régisseur" : undefined} onClick={() => changerStatut(x, { statut: "actif" }, `Compte « ${x.raison} » activé.`)}>Activer</Btn>
                     </li>
                   ))}
                 </ul>
@@ -175,7 +211,7 @@ export default function RegisseurAcces({ currentUser }) {
         </Card>
       )}
 
-      {tab === "nouvelle" && <FormulaireCreation peut={peut} onCreate={(f) => { const r = act("creer", f, `Compte « ${f.raison} » créé${f.activer ? " et activé" : " — en attente d'activation"}. Identifiant : ${f.admin.identifiant}.`); if (r.ok) setTab("repertoire"); return r; }} />}
+      {tab === "nouvelle" && <FormulaireCreation peut={peut} onCreate={async (f) => { const r = await creer(f); if (r.ok) setTab("repertoire"); return r; }} />}
 
       {confirmReinit && (
         <Modal title="Réinitialiser la démonstration" onClose={() => setConfirmReinit(false)}
@@ -183,9 +219,9 @@ export default function RegisseurAcces({ currentUser }) {
           <div className="text-sm">Toutes les données de démonstration du Régisseur des Accès Professionnels (structures créées, recharges, suspensions, journal) seront remises à leur état initial.</div>
         </Modal>
       )}
-      {modal?.kind === "droits" && cible && <DroitsModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("droits", { id: cible.id, ...p }, "Habilitations mises à jour."); if (r.ok) setModal(null); return r; }} />}
+      {modal?.kind === "droits" && cible && <DroitsModal st={cible} onClose={() => setModal(null)} onSave={async (p) => { const r = await changerDroits(cible, p); if (r.ok) setModal(null); return r; }} />}
       {modal?.kind === "recharge" && cible && <RechargeModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("recharger", { id: cible.id, ...p }, `Compte rechargé de ${fmtNombre(p.montant)} crédits.`); if (r.ok) setModal(null); return r; }} />}
-      {modal?.kind === "statut" && cible && <StatutModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("statut", { id: cible.id, ...p }, p.statut === "suspendu" ? "Accès suspendu." : "Accès activé."); if (r.ok) setModal(null); return r; }} />}
+      {modal?.kind === "statut" && cible && <StatutModal st={cible} onClose={() => setModal(null)} onSave={async (p) => { const r = await changerStatut(cible, p); if (r.ok) setModal(null); return r; }} />}
       {modal?.kind === "audit" && cible && <AuditModal st={cible} audit={state.audit} onClose={() => setModal(null)} />}
     </div>
   );
@@ -215,8 +251,8 @@ function FormulaireCreation({ peut, onCreate }) {
   const adm = (k, v) => setF((p) => ({ ...p, admin: { ...p.admin, [k]: v } }));
   const choisirType = (t) => setF((p) => ({ ...p, type: t, droits: t ? [...PROFILS[t].defaut] : [] }));
   const choisirFormule = (k) => setF((p) => ({ ...p, formule: k, solde: FORMULES[k].credits }));
-  function envoyer() {
-    const r = onCreate({ ...f, solde: Number(f.solde) });
+  async function envoyer() {
+    const r = await onCreate({ ...f, solde: Number(f.solde) });
     if (!r.ok) { setErr(r.error); return; }
     setErr(null); setF(VIDE());
   }
@@ -284,7 +320,7 @@ function DroitsModal({ st, onClose, onSave }) {
   const [err, setErr] = useState(null);
   return (
     <Modal wide title={`Modifier les droits — ${st.raison}`} onClose={onClose}
-      footer={<><Btn kind="outline" onClick={onClose}>Annuler</Btn><Btn kind="primary" onClick={() => { const r = onSave({ droits, formule }); if (!r.ok) setErr(r.error); }}>Enregistrer</Btn></>}>
+      footer={<><Btn kind="outline" onClick={onClose}>Annuler</Btn><Btn kind="primary" onClick={async () => { const r = await onSave({ droits, formule }); if (!r.ok) setErr(r.error); }}>Enregistrer</Btn></>}>
       <div className="space-y-4">
         <Notice tone="amber">Profil {TYPES[st.type].label} : seuls les droits compatibles avec ce profil peuvent être attribués. Chaque modification est consignée au journal d'audit.</Notice>
         <ListeDroits type={st.type} value={droits} onChange={setDroits} />
@@ -321,7 +357,7 @@ function StatutModal({ st, onClose, onSave }) {
   const [err, setErr] = useState(null);
   return (
     <Modal title={susp ? `Suspendre l'accès — ${st.raison}` : `Activer l'accès — ${st.raison}`} onClose={onClose}
-      footer={<><Btn kind="outline" onClick={onClose}>Annuler</Btn><Btn kind={susp ? "danger" : "success"} onClick={() => { const r = onSave({ statut: susp ? "suspendu" : "actif", motif }); if (!r.ok) setErr(r.error); }}>{susp ? "Suspendre" : "Activer"}</Btn></>}>
+      footer={<><Btn kind="outline" onClick={onClose}>Annuler</Btn><Btn kind={susp ? "danger" : "success"} onClick={async () => { const r = await onSave({ statut: susp ? "suspendu" : "actif", motif }); if (!r.ok) setErr(r.error); }}>{susp ? "Suspendre" : "Activer"}</Btn></>}>
       <div className="space-y-3">
         {susp ? (<>
           <Notice tone="amber">L'administrateur délégué et tous les utilisateurs internes perdent l'accès tant que le compte reste suspendu. Le solde de crédits est conservé.</Notice>

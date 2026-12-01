@@ -12,6 +12,7 @@ import TableauDeBord from "./TableauDeBord";
 import VueCartographie from "./VueCartographie";
 import ParcellesEnAttente from "./ParcellesEnAttente";
 import RegisseurAcces from "./regisseur/RegisseurAcces";
+import { construireUtilisateurStructure } from "./regisseur/acces";
 import ConservationFonciere from "./conservation/ConservationFonciere";
 import { telechargerTitreFoncier } from "./lib/pdfTitreFoncier";
 import ValidationMinistere from "./ValidationMinistere";
@@ -347,7 +348,7 @@ export default function SigefApp() {
         await supabase.auth.signOut();
         return "Configuration parente introuvable.";
       }
-      const parentUser = USERS.find((u) => u.compteId === parent.compte_id);
+      const parentUser = USERS.find((u) => u.compteId === parent.compte_id) || (String(parent.compte_id || "").startsWith("CPT-REG-") ? { service: "Structure professionnelle", banque: parent.compte_id } : null);
       if (!parentUser) {
         await supabase.auth.signOut();
         return "Compte parent inconnu.";
@@ -366,6 +367,10 @@ export default function SigefApp() {
         tenantId: profil.tenant_id,
         isAgent: true,
       };
+    }
+
+    if (!user && data.user.user_metadata && data.user.user_metadata.structure) {
+      user = construireUtilisateurStructure(data.user.user_metadata, username, profil);
     }
 
     if (!user) {
@@ -1107,7 +1112,7 @@ export default function SigefApp() {
 
           {view === "titres" && <Titres parcelles={parcelles} dossiers={dossiers} />}
 
-          {view === "regisseur_acces" && currentUser.views.includes("regisseur_acces") && <RegisseurAcces currentUser={currentUser} />}
+          {view === "regisseur_acces" && currentUser.views.includes("regisseur_acces") && <RegisseurAcces currentUser={currentUser} supabase={supabase} />}
 
           {view === "conservation_fonciere" && currentUser.views.includes("conservation_fonciere") && <ConservationFonciere currentUser={currentUser} />}
           {view === "parcelles_attente" && <ParcellesEnAttente parcelles={parcelles} onRafraichir={() => window.location.reload()} />}
