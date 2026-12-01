@@ -16,6 +16,9 @@ Fichiers modifiés : `src/regisseur/logic.js` et `src/regisseur/acces.js` (nouve
 - Huissier / magistrat : comptes créés par le Régisseur (type Huissier / Juge) ; tribunal = magistrat.
 - Pour réinitialiser les données : bouton « Réinitialiser la démo » (compte prêteur).
 
+## Paramètres libres
+Durée du crédit, taux, quotité et tolérance avant huissier sont décidés par le prêteur (aucune règle imposée). La plateforme fournit seulement la valeur du bien (3 niveaux), calculée d'après la zone, la superficie, l'usage et, si la parcelle est bâtie, l'emprise, le nombre de niveaux, le standing et l'état. Au moins une photo du bien est obligatoire.
+
 ## Réserves
-Barème au m², ratios de couverture, délais (grâce, commandement 15 j), frais de vente et répartition par tranche sont indicatifs : à valider par le Domaine, la DGID et les juristes (procédure OHADA non certifiée). Droits appliqués côté navigateur uniquement ; l'état partagé Supabase est « dernier écrit gagne ».
+Barème au m², ratios de couverture, délai du commandement (15 j), frais de vente et répartition par tranche sont indicatifs : à valider par le Domaine, la DGID et les juristes (procédure OHADA non certifiée). Droits appliqués côté navigateur uniquement ; l'état partagé Supabase est « dernier écrit gagne ».
 Pour que les régisseur-structures existantes voient « Prêteur sur gages » : « Réinitialiser la démo » du Régisseur.

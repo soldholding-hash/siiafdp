@@ -3,14 +3,10 @@
 import { sha256 } from "./hash";
 
 export const PROFILS = {
-  banque: { label: "Banque", plafond: 5000000000, ltv: 0.7, base: "moyen", dureeMax: 240, grace: 90, taux: 9, tone: "indigo",
-    regle: "Crédit couvert à 70 % du prix moyen du bien", circuit: "Acte de mise en gage notarié — contrôle Cadastre + Conservation — sceau numérique" },
-  microfinance: { label: "Microfinance", plafond: 150000000, ltv: 0.6, base: "moyen", dureeMax: 60, grace: 60, taux: 18, tone: "purple",
-    regle: "Crédit couvert à 60 % du prix moyen du bien", circuit: "Convention de gage — contrôle Cadastre + Conservation — sceau numérique" },
-  preteur_gages: { label: "Prêteur sur gages", plafond: 30000000, ltv: 0.5, base: "rapide", dureeMax: 12, grace: 30, taux: 24, tone: "amber",
-    regle: "Prêt couvert à 50 % du prix de vente rapide (réalisation à court terme)", circuit: "Convention de gage simplifiée — contrôle Cadastre + Conservation — sceau numérique" },
+  banque: { label: "Banque", tone: "indigo", regle: "La plateforme fournit la valeur du bien ; l'octroi et la quotité du crédit relèvent de la banque", circuit: "Acte de mise en gage notarié — contrôle Cadastre + Conservation — sceau numérique" },
+  microfinance: { label: "Microfinance", tone: "purple", regle: "La plateforme fournit la valeur du bien ; l'octroi et la quotité du crédit relèvent de l'institution", circuit: "Convention de gage — contrôle Cadastre + Conservation — sceau numérique" },
+  preteur_gages: { label: "Prêteur sur gages", tone: "amber", regle: "La plateforme fournit la valeur du bien ; le montant prêté relève du prêteur", circuit: "Convention de gage simplifiée — contrôle Cadastre + Conservation — sceau numérique" },
 };
-export const BASES = { moyen: "prix moyen", rapide: "prix de vente rapide" };
 
 export const ZONES = [
   { id: "bzv_plateau", label: "Brazzaville — Plateau / Centre-ville", prixM2: 120000 },
@@ -29,27 +25,29 @@ export const ZONES = [
   { id: "dolisie", label: "Dolisie", prixM2: 18000 },
 ];
 export const USAGES = { residentiel: ["Résidentiel", 1], commercial: ["Commercial / mixte", 1.25], terrain_nu: ["Terrain nu", 0.9], agricole: ["Agricole", 0.35] };
-export const COEF = { haut: 1.2, rapide: 0.7, bati: 1.35 };
+// Coût de construction au m² de plancher (FCFA, indicatif) selon le standing, et coefficient d'état du bâti.
+export const STANDINGS = { economique: ["Économique", 150000], standard: ["Standard", 250000], haut: ["Haut standing", 400000] };
+export const ETATS = { neuf: ["Neuf / très bon état", 1], bon: ["Bon état", 0.85], moyen: ["État moyen", 0.65], degrade: ["Dégradé", 0.4] };
+export const NIVEAUX = [[1, "Un niveau (rez-de-chaussée)"], [2, "Deux niveaux (R+1)"], [3, "Trois niveaux (R+2)"], [4, "Quatre niveaux (R+3)"], [5, "Cinq niveaux (R+4)"], [6, "Six niveaux et plus"]];
+export const COEF = { haut: 1.2, rapide: 0.7 };
 
 const arr1000 = (n) => Math.round(n / 1000) * 1000;
-export function estimer({ zone, superficie, usage = "residentiel", bati = false }) {
+export function estimer({ zone, superficie, usage = "residentiel", bati = false, niveaux = 1, emprise, standing = "standard", etat = "bon" }) {
   const z = ZONES.find((x) => x.id === zone);
   const sup = Number(superficie);
   if (!z || !(sup > 0)) return null;
-  const moyen = arr1000(sup * z.prixM2 * (USAGES[usage]?.[1] ?? 1) * (bati ? COEF.bati : 1));
-  return { moyen, max: arr1000(moyen * COEF.haut), rapide: arr1000(moyen * COEF.rapide), prixM2: z.prixM2 };
+  const terrain = sup * z.prixM2 * (USAGES[usage]?.[1] ?? 1);
+  const emp = bati ? Math.min(sup, Number(emprise) || 0) : 0;
+  const plancher = emp * Math.max(1, Number(niveaux) || 1);
+  const construction = bati ? plancher * (STANDINGS[standing]?.[1] ?? 250000) * (ETATS[etat]?.[1] ?? 0.85) : 0;
+  const moyen = arr1000(terrain + construction);
+  return { terrain: arr1000(terrain), bati: arr1000(construction), plancher, moyen, max: arr1000(moyen * COEF.haut), rapide: arr1000(moyen * COEF.rapide), prixM2: z.prixM2 };
 }
-export function evaluerCouverture(profil, montant, est) {
-  const pr = PROFILS[profil];
-  if (!pr || !est) return null;
-  const valeurBase = est[pr.base];
-  const plafondCouv = Math.round(valeurBase * pr.ltv);
+// Information seulement : situe le montant demandé par rapport aux trois valeurs. La décision d'octroi appartient au prêteur.
+export function evaluerCouverture(montant, est) {
+  if (!est) return null;
   const m = Number(montant) || 0;
-  return {
-    plafondCouv, valeurBase, ratio: plafondCouv ? m / plafondCouv : 0, ltv: valeurBase ? m / valeurBase : 0,
-    niveau: m > plafondCouv ? "depasse" : "ok", surRapide: m > est.rapide, surPlafond: m > pr.plafond,
-    manque: Math.max(0, m - plafondCouv),
-  };
+  return { ratioMoyen: est.moyen ? m / est.moyen : 0, ratioRapide: est.rapide ? m / est.rapide : 0, surRapide: m > est.rapide, surMoyen: m > est.moyen, surMax: m > est.max, manque: Math.max(0, m - est.rapide) };
 }
 
 // Frais indicatifs par dossier — base 100 000 FCFA (20 % Affaires foncières / 20 % DGID-Conservation / 60 % opérateur), ajustée par tranche.
@@ -163,17 +161,23 @@ const ACTIONS = {
     const e = p.emprunteur || {}, t = p.titre || {};
     if (!e.nom?.trim()) return { error: "Le nom de l'emprunteur est obligatoire." };
     if (!e.piece?.trim()) return { error: "Le numéro de la pièce d'identité (ou du RCCM) est obligatoire." };
-    const montant = Number(p.montant), duree = Number(p.duree), taux = Number(p.taux), sup = Number(t.superficie);
+    const montant = Number(p.montant), duree = Number(p.duree), taux = Number(p.taux), grace = Number(p.grace), sup = Number(t.superficie);
     if (!Number.isInteger(montant) || montant <= 0) return { error: "Montant demandé invalide (entier positif en FCFA)." };
-    if (montant > pr.plafond) return { error: `Le montant dépasse le plafond du profil ${pr.label} (${nf(pr.plafond)} FCFA).` };
-    if (!Number.isInteger(duree) || duree <= 0 || duree > pr.dureeMax) return { error: `Durée invalide : 1 à ${pr.dureeMax} mois pour le profil ${pr.label}.` };
-    if (!(taux >= 0 && taux <= 60)) return { error: "Taux annuel invalide (0 à 60 %)." };
+    if (!Number.isInteger(duree) || duree <= 0 || duree > 600) return { error: "Durée du crédit à renseigner (nombre de mois, entier positif)." };
+    if (p.taux === "" || p.taux == null || !(taux >= 0 && taux <= 100)) return { error: "Taux annuel à renseigner (selon les conditions de votre structure)." };
+    if (p.grace === "" || p.grace == null || !Number.isInteger(grace) || grace < 0 || grace > 730) return { error: "Délai de tolérance avant transmission à l'huissier à renseigner (en jours, 0 si aucun)." };
     if (!t.numero?.trim()) return { error: "La référence du titre foncier est obligatoire." };
     if (!(sup > 0)) return { error: "La superficie doit être supérieure à zéro." };
-    const est = estimer({ zone: t.zone, superficie: sup, usage: t.usage, bati: t.bati });
+    if (t.bati) {
+      if (!(Number(t.emprise) > 0) || Number(t.emprise) > sup) return { error: "Emprise au sol du bâtiment à renseigner (en m², au plus la superficie de la parcelle)." };
+      if (!Number.isInteger(Number(t.niveaux)) || Number(t.niveaux) < 1) return { error: "Nombre de niveaux du bâtiment à renseigner." };
+    }
+    const est = estimer({ zone: t.zone, superficie: sup, usage: t.usage, bati: t.bati, niveaux: t.niveaux, emprise: t.emprise, standing: t.standing, etat: t.etat });
     if (!est) return { error: "Choisissez la zone du bien." };
-    const cov = evaluerCouverture(p.profil, montant, est);
-    if (cov.niveau === "depasse" && !p.forcer) return { error: "Le montant demandé dépasse la couverture du bien : confirmez explicitement pour soumettre malgré tout." };
+    const cov = evaluerCouverture(montant, est);
+    const photos = Array.isArray(p.photos) ? p.photos.filter((x) => x && typeof x.data === "string" && x.data.startsWith("data:image/")) : [];
+    if (photos.length < 1) return { error: "Ajoutez au moins une photo du bien (façade, vue d'ensemble de la parcelle)." };
+    if (photos.length > 8) return { error: "8 photos au maximum par dossier." };
     const num = t.numero.trim().toUpperCase();
     const conflit = s.dossiers.find((d) => d.titre.numero === num && !["rejete_faux", "mainlevee", "realise"].includes(d.statut));
     if (conflit) return { error: `Ce titre foncier fait déjà l'objet d'un dossier de sûreté actif (${conflit.id}).` };
@@ -185,13 +189,13 @@ const ACTIONS = {
     const d = {
       id, profil: p.profil, preteur: { nom: a.structure || a.nom, compteId: a.compteId },
       emprunteur: { nom: e.nom.trim(), type: e.type || "physique", piece: e.piece.trim(), telephone: (e.telephone || "").trim() },
-      montant, duree, taux, titre: { numero: num, zone: t.zone, localisation: zone.label, superficie: sup, usage: t.usage || "residentiel", bati: !!t.bati },
-      pieces: p.pieces, estimation: est, couverture: cov, depassementConfirme: cov.niveau === "depasse", frais: repartition(montant),
+      montant, duree, taux, grace, titre: { numero: num, zone: t.zone, localisation: zone.label, superficie: sup, usage: t.usage || "residentiel", bati: !!t.bati, niveaux: t.bati ? Number(t.niveaux) : 0, emprise: t.bati ? Number(t.emprise) : 0, standing: t.standing || "standard", etat: t.etat || "bon" },
+      pieces: p.pieces, photos: photos.map((x) => ({ nom: String(x.nom || "photo").slice(0, 60), data: x.data })), estimation: est, couverture: cov, frais: repartition(montant),
       statut: "depose", creeLe: today, controles: null, complements: [], historique: [],
     };
     hist(d, ts, a.nom, "Dossier déposé — estimation à 3 niveaux calculée");
     s.dossiers.unshift(d);
-    journal(s, a, "depot", id, `Dépôt du dossier ${id} (${PROFILS[p.profil].label}) — ${nf(montant)} FCFA sur ${num}${cov.niveau === "depasse" ? " — dépassement de couverture confirmé" : ""}`, ts);
+    journal(s, a, "depot", id, `Dépôt du dossier ${id} (${PROFILS[p.profil].label}) — ${nf(montant)} FCFA sur ${num}${cov.surRapide ? " — montant supérieur au prix de vente rapide" : ""}`, ts);
     return { data: { id } };
   },
   soumettre(s, a, p, ts) {
@@ -257,9 +261,8 @@ const ACTIONS = {
     const d = trouver(s, p.id);
     if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
     if (d.statut !== "gage_autorise") return { error: "La mise en gage n'est pas autorisée pour ce dossier." };
-    const pr = PROFILS[d.profil];
     d.sceau = { numero: `SCEAU-${d.id}`, date: today, empreinte: sha256(`${d.id}|${d.titre.numero}|${d.montant}|${ts}`).slice(0, 16).toUpperCase() };
-    d.gage = { capital: d.montant, totalDu: totalDu(d.montant, d.taux, d.duree), echeance: addMonths(today, d.duree), grace: pr.grace, remboursements: [] };
+    d.gage = { capital: d.montant, totalDu: totalDu(d.montant, d.taux, d.duree), echeance: addMonths(today, d.duree), grace: d.grace, remboursements: [] };
     d.statut = "gage_actif";
     hist(d, ts, a.nom, `Bien pris en gage — sceau numérique ${d.sceau.numero} apposé`);
     journal(s, a, "sceau", d.id, `Sceau ${d.sceau.numero} apposé sur ${d.titre.numero} — bien verrouillé`, ts);
@@ -434,8 +437,9 @@ export function seedState() {
   const CAD = { role: "technicien_cadastre", nom: "Brigade Topographique", compteId: "CPT-CADASTRE", structure: "Cadastre" };
   const CON = { role: "technicien_conservation", nom: "R. Ondongo", compteId: "CPT-CONSERVATION", structure: "Conservation foncière" };
   const HUI = { role: "huissier", nom: "Me Gaston Ndinga", compteId: "CPT-REG-HUI-001", structure: "Étude Ndinga" };
+  const photosDemo = [{ nom: "photo-demo.svg", data: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='200'%3E%3Crect width='320' height='200' fill='%23e7e5e4'/%3E%3Cpath d='M60 150h200v-60l-100-50-100 50z' fill='%23d6a85c'/%3E%3Ctext x='160' y='185' font-size='12' text-anchor='middle' fill='%2357534e'%3EPhoto de d%C3%A9monstration%3C/text%3E%3C/svg%3E" }];
   const pieces = (pr) => Object.fromEntries(PIECES(pr).map((x) => [x.k, true]));
-  const dossier = (A, pr, nom, piece, montant, duree, taux, titre, zone, sup, usage, bati, date) => go(A, "creer", { profil: pr, emprunteur: { nom, type: "physique", piece, telephone: "+242 06 000 00 00" }, montant, duree, taux, titre: { numero: titre, zone, superficie: sup, usage, bati }, pieces: pieces(pr) }, date).id;
+  const dossier = (A, pr, nom, piece, montant, duree, taux, titre, zone, sup, usage, bati, date) => go(A, "creer", { photos: photosDemo, profil: pr, grace: { banque: 90, microfinance: 60, preteur_gages: 30 }[pr], emprunteur: { nom, type: "physique", piece, telephone: "+242 06 000 00 00" }, montant, duree, taux, titre: { numero: titre, zone, superficie: sup, usage, bati, emprise: bati ? Math.round(sup / 3) : 0, niveaux: bati ? 2 : 0, standing: "standard", etat: "bon" }, pieces: pieces(pr) }, date).id;
   const valider = (id, d) => { go(CAD, "controle", { id, poste: "cadastre", decision: "valide" }, d); go(CON, "controle", { id, poste: "conservation", decision: "valide" }, d); };
 
   // 1. Gage actif (banque)

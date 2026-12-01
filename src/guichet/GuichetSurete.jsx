@@ -2,9 +2,10 @@
 // Autonome : état partagé entre les comptes du même navigateur (localStorage) et, si disponible, via Supabase (table guichet_registre).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileStack, LayoutDashboard, Plus, ShieldCheck, Search } from "lucide-react";
+import { Anneau, Barres, Cascade, Circuit, EchelleValeur, SchemaParcelle } from "./Graphiques";
 import { Badge, Btn, Card, Empty, Field, INPUT, Kv, Modal, Notice, Stat, THead, fmtDate, fmtMontant, fmtNombre } from "./ui";
 import {
-  BASES, COEF, DELAI_COMMANDEMENT_JOURS, ETAPES_VENTE, PIECES, PROFILS, ROLES, STATUTS, USAGES, ZONES, addDays, aTraiter, calculAdjudication, can,
+  DELAI_COMMANDEMENT_JOURS, ETATS, NIVEAUX, STANDINGS, ETAPES_VENTE, PIECES, PROFILS, ROLES, STATUTS, USAGES, ZONES, addDays, aTraiter, calculAdjudication, can,
   creanceRestante, delaiExpire, estimer, evaluerCouverture, lireTitre, repartition, roleGuichet, run, seedState, stats, verifierChaine, visibles,
 } from "./logic";
 
@@ -15,8 +16,8 @@ function sauver(s) { try { window.localStorage.setItem(KEY, JSON.stringify(s)); 
 const today = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 const VIDE = (profil) => ({
-  profil, emprunteur: { nom: "", type: "physique", piece: "", telephone: "" }, montant: "", duree: String(Math.min(PROFILS[profil].dureeMax, 12)), taux: String(PROFILS[profil].taux),
-  titre: { numero: "", zone: "", superficie: "", usage: "residentiel", bati: false }, pieces: {}, forcer: false,
+  profil, emprunteur: { nom: "", type: "physique", piece: "", telephone: "" }, montant: "", duree: "", taux: "", grace: "",
+  titre: { numero: "", zone: "", superficie: "", usage: "residentiel", bati: false, niveaux: "1", emprise: "", standing: "standard", etat: "bon" }, pieces: {}, photos: [],
 });
 
 export default function GuichetSurete({ currentUser, supabase }) {
@@ -161,14 +162,29 @@ function Tableau({ S, st, actor, liste, nbTraiter, ouvrir, aller }) {
         <Stat label="Encours garanti" value={fmtMontant(S.encours)} sub="gages actifs + contentieux" />
         {(actor.role !== "preteur") ? <Stat label="Réalisés" value={S.realises} tone="stone" sub="vendus aux enchères" onClick={() => aller("realise")} /> : <Stat label="Mes dossiers" value={liste.length} />}
       </div>
+      <div className="grid lg:grid-cols-2 gap-4">
+        <Card title="Répartition des dossiers par étape"><Anneau titre="Dossiers par étape" total={liste.length} parts={[
+          { l: "En contrôle", v: liste.filter((d) => d.statut === "en_controle").length, tone: "indigo" },
+          { l: "Complément demandé", v: liste.filter((d) => d.statut === "complement_demande").length, tone: "amber" },
+          { l: "Gage autorisé / actif", v: liste.filter((d) => ["gage_autorise", "gage_actif"].includes(d.statut)).length, tone: "purple" },
+          { l: "Mainlevée", v: liste.filter((d) => d.statut === "mainlevee").length, tone: "emerald" },
+          { l: "Contentieux / réalisé", v: liste.filter((d) => ["transmis_huissier", "realise"].includes(d.statut)).length, tone: "red" },
+          { l: "Faux / déposé", v: liste.filter((d) => ["rejete_faux", "depose"].includes(d.statut)).length, tone: "stone" }]} /></Card>
+        <Card title="Montants des crédits par étape" subtitle="Valeur nominale des crédits des dossiers affichés">
+          <Barres lignes={[
+            { l: "En instruction", v: liste.filter((d) => ["en_controle", "complement_demande", "gage_autorise"].includes(d.statut)).reduce((t, d) => t + d.montant, 0), tone: "indigo" },
+            { l: "Gages actifs", v: liste.filter((d) => d.statut === "gage_actif").reduce((t, d) => t + d.montant, 0), tone: "purple" },
+            { l: "En contentieux", v: liste.filter((d) => d.statut === "transmis_huissier").reduce((t, d) => t + d.montant, 0), tone: "red" },
+            { l: "Libérés (mainlevée)", v: liste.filter((d) => d.statut === "mainlevee").reduce((t, d) => t + d.montant, 0), tone: "emerald" }]} /></Card>
+      </div>
+      <Card title="Circuit d'un dossier de sûreté" subtitle="Dépôt → scannage → contrôle Cadastre et Conservation → sceau → gage → mainlevée ou vente aux enchères (huissier)"><Circuit statut="" /></Card>
       <div className="grid lg:grid-cols-3 gap-4">
         <Card title="Profils de structures prêteuses" className="lg:col-span-2">
           <div className="grid sm:grid-cols-3 gap-3">{Object.entries(PROFILS).map(([k, p]) => (
             <div key={k} className="border border-stone-200 rounded-sm p-3 text-xs space-y-1">
               <Badge tone={p.tone}>{p.label}</Badge>
               <div className="text-stone-600 pt-1">{p.regle}</div>
-              <div className="text-stone-500">Plafond : {fmtMontant(p.plafond)}</div>
-              <div className="text-stone-500">Durée max : {p.dureeMax} mois · délai de grâce : {p.grace} j</div>
+              <div className="text-stone-500">Durée, taux, quotité et tolérance : fixés par la structure</div>
               <div className="text-stone-400">{p.circuit}</div>
             </div>))}</div>
           <div className="text-[11px] text-stone-400 mt-3">Barème, ratios et délais indicatifs de démonstration — à valider avec les autorités compétentes.</div>
@@ -211,8 +227,8 @@ function Assistant({ actor, act, etat, ouvrir }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const setE = (k, v) => setF((x) => ({ ...x, emprunteur: { ...x.emprunteur, [k]: v } }));
   const setT = (k, v) => setF((x) => ({ ...x, titre: { ...x.titre, [k]: v } }));
-  const est = estimer({ zone: f.titre.zone, superficie: f.titre.superficie, usage: f.titre.usage, bati: f.titre.bati });
-  const cov = est && Number(f.montant) > 0 ? evaluerCouverture(profil, f.montant, est) : null;
+  const est = estimer(f.titre);
+  const cov = est && Number(f.montant) > 0 ? evaluerCouverture(f.montant, est) : null;
   const frais = Number(f.montant) > 0 ? repartition(f.montant) : null;
   const pieces = PIECES(profil);
   const dossier = id ? etat.dossiers.find((d) => d.id === id) : null;
@@ -242,7 +258,7 @@ function Assistant({ actor, act, etat, ouvrir }) {
               <div className="grid sm:grid-cols-3 gap-2">{Object.entries(PROFILS).map(([k, p]) => (
                 <button key={k} disabled={actor.profilFixe && k !== profil} onClick={() => choisir(k)} className={`text-left border rounded-sm p-3 text-xs disabled:opacity-40 ${profil === k ? "border-amber-600 bg-amber-50" : "border-stone-200 hover:border-stone-400"}`}>
                   <div className="font-semibold text-sm">{p.label}</div><div className="text-stone-500 mt-1">{p.regle}</div></button>))}</div>
-              <div className="text-[11px] text-stone-500 mt-2">Plafond {fmtMontant(pr.plafond)} · durée max {pr.dureeMax} mois · circuit : {pr.circuit}</div>
+              <div className="text-[11px] text-stone-500 mt-2">Circuit : {pr.circuit}</div>
             </Card>
             <Card title="Emprunteur et crédit">
               <div className="grid sm:grid-cols-2 gap-3">
@@ -250,8 +266,9 @@ function Assistant({ actor, act, etat, ouvrir }) {
                 <Field label="PIÈCE D'IDENTITÉ / RCCM"><input className={INPUT} value={f.emprunteur.piece} onChange={(e) => setE("piece", e.target.value)} /></Field>
                 <Field label="TÉLÉPHONE"><input className={INPUT} value={f.emprunteur.telephone} onChange={(e) => setE("telephone", e.target.value)} /></Field>
                 <Field label="MONTANT DEMANDÉ (FCFA)"><input className={INPUT} inputMode="numeric" value={f.montant} onChange={(e) => set("montant", e.target.value.replace(/\D/g, ""))} /></Field>
-                <Field label={`DURÉE (MOIS, MAX ${pr.dureeMax})`}><input className={INPUT} inputMode="numeric" value={f.duree} onChange={(e) => set("duree", e.target.value.replace(/\D/g, ""))} /></Field>
-                <Field label="TAUX ANNUEL (%)"><input className={INPUT} inputMode="decimal" value={f.taux} onChange={(e) => set("taux", e.target.value.replace(/[^\d.]/g, ""))} /></Field>
+                <Field label="DURÉE DU CRÉDIT (MOIS)" hint="Fixée par votre structure."><input className={INPUT} inputMode="numeric" value={f.duree} onChange={(e) => set("duree", e.target.value.replace(/\D/g, ""))} /></Field>
+                <Field label="TAUX ANNUEL (%)" hint="Selon vos conditions."><input className={INPUT} inputMode="decimal" value={f.taux} onChange={(e) => set("taux", e.target.value.replace(/[^\d.]/g, ""))} /></Field>
+                <Field label="TOLÉRANCE APRÈS ÉCHÉANCE (JOURS)" hint="Délai avant transmission à l'huissier ; 0 si aucun."><input className={INPUT} inputMode="numeric" value={f.grace} onChange={(e) => set("grace", e.target.value.replace(/\D/g, ""))} /></Field>
               </div>
             </Card>
             <Card title="Bien proposé en gage">
@@ -262,11 +279,20 @@ function Assistant({ actor, act, etat, ouvrir }) {
                 <Field label="SUPERFICIE (M²)"><input className={INPUT} inputMode="numeric" value={f.titre.superficie} onChange={(e) => setT("superficie", e.target.value.replace(/\D/g, ""))} /></Field>
                 <Field label="ZONE"><select className={INPUT} value={f.titre.zone} onChange={(e) => setT("zone", e.target.value)}><option value="">— Choisir —</option>{ZONES.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}</select></Field>
                 <Field label="USAGE"><select className={INPUT} value={f.titre.usage} onChange={(e) => setT("usage", e.target.value)}>{Object.entries(USAGES).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></Field>
-                <label className="flex items-center gap-2 text-xs text-stone-600"><input type="checkbox" checked={f.titre.bati} onChange={(e) => setT("bati", e.target.checked)} />Terrain bâti (+35 % sur la valeur)</label>
+                <label className="flex items-center gap-2 text-xs text-stone-600"><input type="checkbox" checked={f.titre.bati} onChange={(e) => setT("bati", e.target.checked)} />Parcelle bâtie (la valeur de la construction s'ajoute à celle du terrain)</label>
+                {f.titre.bati && (<>
+                  <Field label="EMPRISE AU SOL DU BÂTIMENT (M²)"><input className={INPUT} inputMode="numeric" value={f.titre.emprise} onChange={(e) => setT("emprise", e.target.value.replace(/\D/g, ""))} /></Field>
+                  <Field label="NOMBRE DE NIVEAUX"><select className={INPUT} value={f.titre.niveaux} onChange={(e) => setT("niveaux", e.target.value)}>{NIVEAUX.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
+                  <Field label="STANDING DE LA CONSTRUCTION"><select className={INPUT} value={f.titre.standing} onChange={(e) => setT("standing", e.target.value)}>{Object.entries(STANDINGS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></Field>
+                  <Field label="ÉTAT DU BÂTI"><select className={INPUT} value={f.titre.etat} onChange={(e) => setT("etat", e.target.value)}>{Object.entries(ETATS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></Field>
+                </>)}
               </div>
               {recherche && (recherche.ok
                 ? <Notice tone={recherche.t.nbCharges ? "amber" : "emerald"} className="mt-3">Titre trouvé à la Conservation foncière : {recherche.t.titulaire} — {fmtNombre(recherche.t.superficie)} m² — {recherche.t.arrondissement}.{recherche.t.nbCharges ? ` Attention : ${recherche.t.nbCharges} charge(s) active(s) inscrite(s).` : " Aucune charge active."}</Notice>
                 : <Notice tone="stone" className="mt-3">Titre non trouvé dans l'espace Conservation de ce navigateur — saisie manuelle.</Notice>)}
+            </Card>
+            <Card title="Photos du bien" subtitle="Au moins une photo : façade, bâtiment, vue d'ensemble de la parcelle (8 maximum).">
+              <Photos photos={f.photos} onChange={(l) => set("photos", l)} />
             </Card>
             <Card title="Pièces du dossier" subtitle="Pièces simulées en démonstration — cochez les pièces jointes." actions={<Btn kind="outline" onClick={() => set("pieces", Object.fromEntries(pieces.map((p) => [p.k, true])))}>Tout joindre (démo)</Btn>}>
               <div className="grid sm:grid-cols-2 gap-2">{pieces.map((p) => (
@@ -274,27 +300,19 @@ function Assistant({ actor, act, etat, ouvrir }) {
             </Card>
           </div>
           <div className="space-y-4">
-            <Card title="Estimation immédiate" subtitle={est ? `${fmtNombre(est.prixM2)} FCFA/m² dans la zone (indicatif)` : "Renseignez zone et superficie"}>
+            <Card title="Valeur du bien" subtitle={est ? `Terrain à ${fmtNombre(est.prixM2)} FCFA/m² dans la zone${est.bati ? " + construction" : ""} (indicatif)` : "Renseignez zone, superficie et, si bâti, niveaux"}>
               {est ? (
-                <div className="space-y-2">
-                  {[["max", "Prix maximal", "text-stone-900"], ["moyen", "Prix moyen", "text-amber-700"], ["rapide", "Prix de vente rapide", "text-stone-900"]].map(([k, l, c]) => (
-                    <div key={k} className={`flex justify-between items-baseline border rounded-sm px-3 py-2 ${PROFILS[profil].base === k ? "border-amber-500 bg-amber-50" : "border-stone-200"}`}>
-                      <div className="text-xs">{l}{PROFILS[profil].base === k && <div className="text-[10px] text-amber-700">base de couverture du profil</div>}</div>
-                      <div className={`font-semibold ${c}`}>{fmtMontant(est[k])}</div></div>))}
+                <div className="space-y-3">
+                  <SchemaParcelle titre={f.titre} est={est} />
+                  <div className="space-y-2">
+                    {[["max", "Prix maximal"], ["moyen", "Prix moyen"], ["rapide", "Prix de vente rapide"]].map(([k, l]) => (
+                      <div key={k} className={`flex justify-between items-baseline border rounded-sm px-3 py-2 ${k === "moyen" ? "border-amber-500 bg-amber-50" : "border-stone-200"}`}>
+                        <div className="text-xs">{l}</div><div className="font-semibold">{fmtMontant(est[k])}</div></div>))}
+                  </div>
+                  <EchelleValeur est={est} montant={f.montant} />
+                  {cov && <div className="text-xs text-stone-600">Le montant demandé représente {Math.round(cov.ratioMoyen * 100)} % du prix moyen et {Math.round(cov.ratioRapide * 100)} % du prix de vente rapide.</div>}
+                  {cov?.surRapide && <Notice tone="amber">À titre d'information : le montant demandé dépasse le prix de vente rapide ({fmtMontant(est.rapide)}). En cas de réalisation rapide, le bien pourrait ne pas couvrir toute la créance. La décision d'octroi vous appartient.</Notice>}
                 </div>) : <Empty>Estimation à 3 niveaux en attente.</Empty>}
-              {cov && (
-                <div className="mt-4 space-y-2">
-                  <div className="text-xs font-mono text-stone-500">COUVERTURE ({Math.round(pr.ltv * 100)} % DU {BASES[pr.base].toUpperCase()})</div>
-                  <div className="h-2.5 bg-stone-200 rounded-sm overflow-hidden"><div className={`h-full ${cov.niveau === "depasse" ? "bg-red-600" : cov.ratio > 0.85 ? "bg-amber-600" : "bg-emerald-600"}`} style={{ width: `${Math.min(100, cov.ratio * 100)}%` }} /></div>
-                  <div className="text-xs text-stone-600">Plafond de crédit couvert : {fmtMontant(cov.plafondCouv)} — demandé : {fmtMontant(f.montant)} ({Math.round(cov.ratio * 100)} %)</div>
-                  {cov.niveau === "depasse" && (
-                    <div className="border border-red-300 bg-red-50 text-red-800 rounded-sm p-2.5 text-xs space-y-1.5">
-                      <div className="font-semibold">⚠ Le prêt dépasse la couverture du bien</div>
-                      <div>Montant non couvert : {fmtMontant(cov.manque)}. En cas de réalisation, le bien pourrait ne pas suffire à rembourser la créance{cov.surRapide ? " (le prêt dépasse même le prix de vente rapide)" : ""}.</div>
-                      <label className="flex items-center gap-2"><input type="checkbox" checked={f.forcer} onChange={(e) => set("forcer", e.target.checked)} />Je confirme soumettre malgré le dépassement</label>
-                    </div>)}
-                  {cov.surPlafond && <Notice tone="red">Le montant dépasse le plafond du profil ({fmtMontant(pr.plafond)}).</Notice>}
-                </div>)}
             </Card>
             <Card title="Frais indicatifs du dossier" subtitle={frais ? frais.tranche : "Selon la tranche de crédit"}>
               {frais ? (
@@ -375,6 +393,7 @@ function Controles({ d }) {
 // ---------------------------------------------------------------- Fiche dossier
 function Detail({ d, actor, act, fermer }) {
   const [sub, setSub] = useState(null);
+  const [zoom, setZoom] = useState(null);
   const [v, setV] = useState({});
   const sv = (k, x) => setV((o) => ({ ...o, [k]: x }));
   const ouvrir = (k, init = {}) => { setV(init); setSub(k); };
@@ -414,17 +433,20 @@ function Detail({ d, actor, act, fermer }) {
     <>
       <Modal title={`Dossier ${d.id}`} onClose={fermer} wide footer={pied}>
         <div className="flex flex-wrap items-center gap-2 mb-4"><Badge tone={STATUTS[d.statut].tone}>{STATUTS[d.statut].l}</Badge><Badge tone={PROFILS[d.profil].tone}>{PROFILS[d.profil].label}</Badge>{d.statut === "gage_actif" && <Badge tone="purple">Parcelle verrouillée</Badge>}{c?.suspendu && <Badge tone="amber">Procédure suspendue</Badge>}</div>
+        <div className="mb-4"><Circuit statut={d.statut} /></div>
+        {d.photos?.length > 0 && <div className="mb-4"><div className="text-xs font-mono text-stone-500 mb-1.5">PHOTOS DU BIEN</div><div className="flex flex-wrap gap-2">{d.photos.map((x, i) => <button key={i} onClick={() => setZoom(x)}><img src={x.data} alt={x.nom} className="h-24 w-32 object-cover border border-stone-200 rounded-sm" /></button>)}</div></div>}
         <div className="grid lg:grid-cols-2 gap-x-8 gap-y-4">
           <div>
             <Kv k="STRUCTURE">{d.preteur.nom}</Kv>
             <Kv k="EMPRUNTEUR">{d.emprunteur.nom} <span className="text-stone-400">({d.emprunteur.piece})</span></Kv>
             <Kv k="CRÉDIT">{fmtMontant(d.montant)} · {d.duree} mois · {d.taux} %/an</Kv>
             <Kv k="TITRE FONCIER"><span className="font-mono">{d.titre.numero}</span></Kv>
-            <Kv k="BIEN">{d.titre.localisation} — {fmtNombre(d.titre.superficie)} m² — {USAGES[d.titre.usage]?.[0]}{d.titre.bati ? " bâti" : ""}</Kv>
+            <Kv k="BIEN">{d.titre.localisation} — {fmtNombre(d.titre.superficie)} m² — {USAGES[d.titre.usage]?.[0]}{d.titre.bati ? ` — bâti : ${d.titre.niveaux} niveau(x), ${fmtNombre(d.titre.emprise)} m² d'emprise` : ""}</Kv>
             <Kv k="DÉPOSÉ LE">{fmtDate(d.creeLe)}{d.accuse && <span className="text-stone-400"> · accusé {d.accuse}</span>}</Kv>
-            <div className="mt-4 text-xs font-mono text-stone-500 mb-1.5">ESTIMATION À 3 NIVEAUX</div>
+            <div className="mt-4"><SchemaParcelle titre={d.titre} est={d.estimation} /></div>
+            <div className="mt-2 text-xs font-mono text-stone-500 mb-1.5">ESTIMATION À 3 NIVEAUX</div>
             <div className="grid grid-cols-3 gap-2 text-xs">{[["Maximal", d.estimation.max], ["Moyen", d.estimation.moyen], ["Vente rapide", d.estimation.rapide]].map(([l, x]) => <div key={l} className="border border-stone-200 rounded-sm p-2"><div className="text-stone-500">{l}</div><div className="font-semibold">{fmtMontant(x)}</div></div>)}</div>
-            {d.depassementConfirme && <Notice tone="red" className="mt-2">⚠ Crédit supérieur à la couverture du bien (non couvert : {fmtMontant(d.couverture.manque)}) — dépassement confirmé par le prêteur au dépôt.</Notice>}
+            {d.couverture?.surRapide && <Notice tone="amber" className="mt-2">Information : le montant du crédit dépassait le prix de vente rapide du bien au dépôt ({fmtMontant(d.estimation.rapide)}).</Notice>}
             <div className="mt-4 text-xs font-mono text-stone-500 mb-1.5">FRAIS INDICATIFS ({d.frais.tranche})</div>
             <div className="text-xs space-y-0.5"><div className="flex justify-between"><span>Affaires foncières</span><span>{fmtMontant(d.frais.affaires)}</span></div><div className="flex justify-between"><span>DGID / Conservation foncière</span><span>{fmtMontant(d.frais.dgid)}</span></div><div className="flex justify-between"><span>Opérateur</span><span>{fmtMontant(d.frais.operateur)}</span></div><div className="flex justify-between font-semibold border-t border-stone-200 pt-1"><span>Total</span><span>{fmtMontant(d.frais.total)}</span></div></div>
           </div>
@@ -448,6 +470,7 @@ function Detail({ d, actor, act, fermer }) {
               </div></div>}
             {d.resultat && <div><div className="text-xs font-mono text-stone-500 mb-1.5">RÉSULTAT DE L'ADJUDICATION</div>
               <div className="border border-stone-300 rounded-sm p-3 text-xs space-y-1">
+                <Cascade r={d.resultat} />
                 <div className="flex justify-between"><span>Prix d'adjudication ({d.resultat.adjudicataire})</span><span>{fmtMontant(d.resultat.prix)}</span></div>
                 <div className="flex justify-between"><span>− Frais de vente</span><span>{fmtMontant(d.resultat.frais)}</span></div>
                 <div className="flex justify-between"><span>− Créance du prêteur payée</span><span>{fmtMontant(d.resultat.payeCreancier)}</span></div>
@@ -461,6 +484,7 @@ function Detail({ d, actor, act, fermer }) {
           <div className="space-y-1">{[...d.historique].reverse().map((h, i) => <div key={i} className="text-xs flex gap-3"><span className="font-mono text-stone-400 whitespace-nowrap">{h.ts}</span><span className="text-stone-500 w-40 shrink-0">{h.par}</span><span>{h.note}</span></div>)}</div></div>
       </Modal>
 
+      {zoom && <Modal title={zoom.nom} onClose={() => setZoom(null)}><img src={zoom.data} alt={zoom.nom} className="w-full rounded-sm" /></Modal>}
       {sub === "controle" && (
         <Modal title={`Instruction — ${v.poste === "cadastre" ? "Cadastre" : "Conservation foncière"}`} onClose={ferme} footer={<><Btn kind="outline" onClick={ferme}>Annuler</Btn><Btn kind={v.decision === "faux" ? "danger" : "primary"} onClick={() => go("controle", { poste: v.poste, decision: v.decision, motif: v.motif, items: v.decision === "complement" ? String(v.items || "").split("\n") : [] }, "Décision enregistrée.")}>Valider la décision</Btn></>}>
           <div className="space-y-3">
@@ -491,5 +515,46 @@ function Detail({ d, actor, act, fermer }) {
         </Modal>)}
       {sub === "suspendre" && <Modal title="Suspendre la procédure de vente" onClose={ferme} footer={<><Btn kind="outline" onClick={ferme}>Annuler</Btn><Btn kind="danger" onClick={() => go("suspendre", { motif: v.motif }, "Procédure suspendue.")}>Suspendre</Btn></>}><Field label="MOTIF (CONTESTATION, RÉFÉRÉ…)"><textarea className={INPUT} rows={3} value={v.motif} onChange={(e) => sv("motif", e.target.value)} /></Field></Modal>}
     </>
+  );
+}
+
+
+function Photos({ photos, onChange }) {
+  const [msg, setMsg] = useState(null);
+  const lire = (file) => new Promise((ok) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        ok({ nom: file.name, data: c.toDataURL("image/jpeg", 0.65) });
+      };
+      img.onerror = () => ok(null); img.src = r.result;
+    };
+    r.onerror = () => ok(null); r.readAsDataURL(file);
+  });
+  const ajouter = async (e) => {
+    const fichiers = Array.from(e.target.files || []).filter((x) => x.type.startsWith("image/")).slice(0, 8 - photos.length);
+    e.target.value = "";
+    const lues = (await Promise.all(fichiers.map(lire))).filter(Boolean);
+    setMsg(lues.length < fichiers.length ? "Une image n'a pas pu être lue." : null);
+    onChange([...photos, ...lues]);
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {photos.map((x, i) => (
+          <div key={i} className="relative"><img src={x.data} alt={x.nom} className="h-20 w-28 object-cover border border-stone-200 rounded-sm" />
+            <button type="button" onClick={() => onChange(photos.filter((_, j) => j !== i))} className="absolute -top-2 -right-2 bg-red-700 text-white rounded-full w-5 h-5 text-xs leading-5" aria-label="Retirer la photo">×</button></div>))}
+        {photos.length < 8 && (
+          <label className="h-20 w-28 border border-dashed border-stone-400 rounded-sm flex flex-col items-center justify-center text-xs text-stone-500 hover:border-amber-600 cursor-pointer">
+            <span className="text-xl leading-none">+</span>Ajouter
+            <input type="file" accept="image/*" multiple className="hidden" onChange={ajouter} /></label>)}
+      </div>
+      {msg && <Notice tone="red">{msg}</Notice>}
+      <div className="text-[11px] text-stone-400">{photos.length} photo(s). Les images sont réduites automatiquement avant l'envoi.</div>
+    </div>
   );
 }
