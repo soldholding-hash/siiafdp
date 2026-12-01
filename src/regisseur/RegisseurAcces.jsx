@@ -33,9 +33,10 @@ export default function RegisseurAcces({ currentUser }) {
     setFlash(res.ok ? { ok: true, text: message } : { ok: false, text: res.error });
     return res;
   }, [actor]);
+  const [confirmReinit, setConfirmReinit] = useState(false);
   const reinit = () => {
-    if (!window.confirm("Réinitialiser toutes les données de démonstration du Régisseur des Accès Professionnels ?")) return;
-    const s = seedState(); ref.current = s; setState(s); sauver(s); setTab("tableau"); setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
+    const s = seedState(); ref.current = s; setState(s); sauver(s); setTab("tableau"); setFiltre({ type: "", statut: "", q: "" }); setModal(null); setConfirmReinit(false);
+    setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
   };
 
   const liste = state.structures.filter((x) => (!filtre.type || x.type === filtre.type) && (!filtre.statut || x.statut === filtre.statut)
@@ -75,7 +76,7 @@ export default function RegisseurAcces({ currentUser }) {
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={peut ? "emerald" : "stone"}>{peut ? "Régisseur — plein accès" : "Lecture seule"}</Badge>
-          {peut && <Btn kind="ghost" onClick={reinit} title="Remet les données de démonstration à zéro">Réinitialiser la démo</Btn>}
+          {peut && <Btn kind="ghost" onClick={() => setConfirmReinit(true)} title="Remet les données de démonstration à zéro">Réinitialiser la démo</Btn>}
         </div>
       </div>
 
@@ -176,6 +177,12 @@ export default function RegisseurAcces({ currentUser }) {
 
       {tab === "nouvelle" && <FormulaireCreation peut={peut} onCreate={(f) => { const r = act("creer", f, `Compte « ${f.raison} » créé${f.activer ? " et activé" : " — en attente d'activation"}. Identifiant : ${f.admin.identifiant}.`); if (r.ok) setTab("repertoire"); return r; }} />}
 
+      {confirmReinit && (
+        <Modal title="Réinitialiser la démonstration" onClose={() => setConfirmReinit(false)}
+          footer={<><Btn kind="outline" onClick={() => setConfirmReinit(false)}>Annuler</Btn><Btn kind="danger" onClick={reinit}>Réinitialiser</Btn></>}>
+          <div className="text-sm">Toutes les données de démonstration du Régisseur des Accès Professionnels (structures créées, recharges, suspensions, journal) seront remises à leur état initial.</div>
+        </Modal>
+      )}
       {modal?.kind === "droits" && cible && <DroitsModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("droits", { id: cible.id, ...p }, "Habilitations mises à jour."); if (r.ok) setModal(null); return r; }} />}
       {modal?.kind === "recharge" && cible && <RechargeModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("recharger", { id: cible.id, ...p }, `Compte rechargé de ${fmtNombre(p.montant)} crédits.`); if (r.ok) setModal(null); return r; }} />}
       {modal?.kind === "statut" && cible && <StatutModal st={cible} onClose={() => setModal(null)} onSave={(p) => { const r = act("statut", { id: cible.id, ...p }, p.statut === "suspendu" ? "Accès suspendu." : "Accès activé."); if (r.ok) setModal(null); return r; }} />}

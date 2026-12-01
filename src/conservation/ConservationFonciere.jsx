@@ -3,7 +3,7 @@
 // Persistance de démonstration dans le navigateur (localStorage), réinitialisable.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText as BookMarked, FileStack, Gavel, Inbox, LayoutDashboard, ShieldCheck as ScrollText, ShieldCheck, X } from "lucide-react";
-import { Badge, Btn } from "./ui";
+import { Badge, Btn, Modal } from "./ui";
 import { ROLES, pendingVisas, roleFromUser, run, seedState, stats } from "./logic";
 import VueEnsemble from "./VueEnsemble";
 import BoiteCadastre from "./BoiteCadastre";
@@ -46,9 +46,10 @@ export default function ConservationFonciere({ currentUser }) {
   }, [actor]);
 
   const go = useCallback((tab, id = null) => setNav({ tab, id }), []);
+  const [confirmReinit, setConfirmReinit] = useState(false);
   const reinit = () => {
-    if (!window.confirm("Réinitialiser toutes les données de démonstration de la Conservation foncière ?")) return;
-    const s = seedState(); ref.current = s; setState(s); sauver(s); setNav({ tab: "ensemble", id: null }); setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
+    const s = seedState(); ref.current = s; setState(s); sauver(s); setNav({ tab: "ensemble", id: null }); setConfirmReinit(false);
+    setFlash({ ok: true, text: "Données de démonstration réinitialisées." });
   };
 
   const ctx = { state, role: actor.role, actor, act, go };
@@ -72,7 +73,7 @@ export default function ConservationFonciere({ currentUser }) {
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={actor.role === "conservateur" ? "emerald" : actor.role === "instructeur" ? "amber" : "stone"}>{ROLES[actor.role].label}</Badge>
-          {actor.role === "conservateur" && <Btn kind="ghost" onClick={reinit} title="Remet les données de démonstration à zéro">Réinitialiser la démo</Btn>}
+          {actor.role === "conservateur" && <Btn kind="ghost" onClick={() => setConfirmReinit(true)} title="Remet les données de démonstration à zéro">Réinitialiser la démo</Btn>}
         </div>
       </div>
 
@@ -93,6 +94,13 @@ export default function ConservationFonciere({ currentUser }) {
           <div>{flash.text}</div>
           <button onClick={() => setFlash(null)}><X size={16} /></button>
         </div>
+      )}
+
+      {confirmReinit && (
+        <Modal title="Réinitialiser la démonstration" onClose={() => setConfirmReinit(false)}
+          footer={<><Btn kind="outline" onClick={() => setConfirmReinit(false)}>Annuler</Btn><Btn kind="danger" onClick={reinit}>Réinitialiser</Btn></>}>
+          <div className="text-sm">Toutes les données de démonstration de la Conservation foncière (dossiers, titres, charges, certificats, journal d'audit) seront remises à leur état initial.</div>
+        </Modal>
       )}
 
       {nav.tab === "ensemble" && <VueEnsemble ctx={ctx} />}
