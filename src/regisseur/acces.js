@@ -4,13 +4,13 @@ import { TYPES, DROITS } from "./logic";
 
 const VUES_PAR_DROIT = {
   consult_registre: ["portefeuille"],
-  gage_pose: ["securigage", "journal_banque", "tableau_bord"],
-  gage_mainlevee: ["securigage", "journal_banque", "tableau_bord"],
-  acte_depot: ["guichet_externe"],
+  gage_pose: ["securigage", "journal_banque", "tableau_bord", "guichet_surete"],
+  gage_mainlevee: ["securigage", "journal_banque", "tableau_bord", "guichet_surete"],
+  acte_depot: ["guichet_externe", "guichet_surete"],
   acte_suivi: ["guichet_externe"],
   opposition_notif: ["mes_contentieux"],
-  saisie_notif: ["mes_contentieux"],
-  decision_inscription: ["tgi_commandements", "gels_judiciaires", "dossiers_tribunal", "judiciaire"],
+  saisie_notif: ["mes_contentieux", "guichet_surete"],
+  decision_inscription: ["tgi_commandements", "gels_judiciaires", "dossiers_tribunal", "judiciaire", "guichet_surete"],
   verif_certificat: [],
   delegation: ["mes_agents"],
   dossier_client: ["mes_contentieux"],

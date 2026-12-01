@@ -12,6 +12,7 @@ import TableauDeBord from "./TableauDeBord";
 import VueCartographie from "./VueCartographie";
 import ParcellesEnAttente from "./ParcellesEnAttente";
 import RegisseurAcces from "./regisseur/RegisseurAcces";
+import GuichetSurete from "./guichet/GuichetSurete";
 import { construireUtilisateurStructure } from "./regisseur/acces";
 import ConservationFonciere from "./conservation/ConservationFonciere";
 import { telechargerTitreFoncier } from "./lib/pdfTitreFoncier";
@@ -134,6 +135,7 @@ const NAV = [
   { id: "validation_ministere", label: "Validation Ministère", icon: Gavel },
   { id: "conservation_fonciere", label: "Conservation foncière", icon: Landmark },
   { id: "regisseur_acces", label: "Régisseur des Accès Professionnels", icon: Landmark },
+  { id: "guichet_surete", label: "Guichet de Sûreté", icon: Landmark },
   { id: "titres", label: "Titres fonciers", icon: FileStack },
   { id: "cartes", label: "Cartes foncières", icon: CreditCard },
   { id: "cartes_page", label: "Registre des cartes", icon: CreditCard },
@@ -179,22 +181,22 @@ const NAV = [
 // saisie opérationnelle des autres services.
 
 const USERS = [
-  { username: "topographie", password: "topo2026", nom: "F. Ngoma", service: "Brigade Topographique (Cadastre)", views: ["topographe", "messagerie", "parcelles_attente", "mode_terrain", "cartographie", "brigade_dashboard", "cadastre"] },
-  { username: "conservation", password: "titres2026", nom: "R. Ondongo", service: "Conservation foncière", views: ["conservation_fonciere", "messagerie", "parcelles_attente", "cartes_page", "cartographie", "titres", "cartes"] },
+  { username: "topographie", password: "topo2026", nom: "F. Ngoma", service: "Brigade Topographique (Cadastre)", views: ["guichet_surete", "topographe", "messagerie", "parcelles_attente", "mode_terrain", "cartographie", "brigade_dashboard", "cadastre"] },
+  { username: "conservation", password: "titres2026", nom: "R. Ondongo", service: "Conservation foncière", views: ["guichet_surete", "conservation_fonciere", "messagerie", "parcelles_attente", "cartes_page", "cartographie", "titres", "cartes"] },
   { username: "regisseur", password: "regisseur2026", nom: "Régisseur des Accès Professionnels", service: "Régie des Accès Professionnels", views: ["regisseur_acces", "messagerie"] },
   { username: "instructeur", password: "instruct2026", nom: "A. Mavoungou", service: "Conservation foncière — Agent instructeur", views: ["conservation_fonciere", "messagerie"], roleConservation: "instructeur" },
   { username: "domaine", password: "domaine2026", nom: "P. Massamba", service: "Direction du Domaine Public", views: ["messagerie", "cartographie", "domaine"] },
   { username: "guichet", password: "guichet2026", nom: "S. Bakala", service: "Guichet unique", views: ["guichet_demandes", "messagerie"] },
-    { username: "topographe", password: "topo2026", nom: "Agent Topographe", service: "Brigade Topographique", views: ["topographe", "messagerie"] },
-  { username: "notaire", password: "notaire2026", nom: "Me Kimbembe", service: "Guichet externe (Notaire agréé)", views: ["messagerie", "mes_agents", "portefeuille", "guichet_externe"], compteId: "CPT-NOTAIRE" },
+    { username: "topographe", password: "topo2026", nom: "Agent Topographe", service: "Brigade Topographique", views: ["guichet_surete", "topographe", "messagerie"] },
+  { username: "notaire", password: "notaire2026", nom: "Me Kimbembe", service: "Guichet externe (Notaire agréé)", views: ["guichet_surete", "messagerie", "mes_agents", "portefeuille", "guichet_externe"], compteId: "CPT-NOTAIRE" },
   { username: "contentieux", password: "contentieux2026", nom: "T. Milandou", service: "Contentieux", views: ["messagerie", "gels_judiciaires", "dossiers_contentieux", "workflow"] },
   { username: "tresor", password: "tresor2026", nom: "C. Ganga", service: "Trésor / DAF (Régie)", views: ["tresor_demandes", "messagerie", "recharger_partenaire", "tresor"] },
   { username: "inspection", password: "inspection2026", nom: "Inspecteur Général", service: "Inspection Générale des Services", views: ["messagerie", "dossiers_contentieux", "audit"], readOnly: true },
   { username: "rh", password: "rh2026", nom: "A. Loubaki", service: "DGRH", views: ["messagerie", "rh"] },
   { username: "direction", password: "direction2026", nom: "Directeur Général", service: "Direction", views: ["messagerie", "recharger_partenaire", "validation_ministere", "cartographie", "dashboard", "dossiers_contentieux", "comptes", "audit", "rapports"] },
-  { username: "mucodec", password: "mucodec2026", nom: "Agent MUCODEC", service: "MUCODEC — Partenaire bancaire (Sécuri-Gage)", views: ["messagerie", "aml_banque", "journal_banque", "tableau_bord", "mes_contentieux", "mes_agents", "portefeuille", "securigage"], banque: "MUCODEC", compteId: "CPT-MUCODEC" },
-  { username: "cofina", password: "cofina2026", nom: "Agent COFINA", service: "COFINA — Partenaire bancaire (Sécuri-Gage)", views: ["messagerie", "aml_banque", "journal_banque", "tableau_bord", "mes_contentieux", "mes_agents", "portefeuille", "securigage"], banque: "COFINA", compteId: "CPT-COFINA" },
-  { username: "tribunal", password: "tribunal2026", nom: "Juge — Chambre civile", service: "Tribunal de Grande Instance (Chambre civile)", views: ["messagerie", "tgi_commandements", "gels_judiciaires", "mes_contentieux", "dossiers_tribunal", "mes_agents", "portefeuille", "judiciaire"], compteId: "CPT-TGI" },
+  { username: "mucodec", password: "mucodec2026", nom: "Agent MUCODEC", service: "MUCODEC — Partenaire bancaire (Sécuri-Gage)", views: ["guichet_surete", "messagerie", "aml_banque", "journal_banque", "tableau_bord", "mes_contentieux", "mes_agents", "portefeuille", "securigage"], banque: "MUCODEC", compteId: "CPT-MUCODEC" },
+  { username: "cofina", password: "cofina2026", nom: "Agent COFINA", service: "COFINA — Partenaire bancaire (Sécuri-Gage)", views: ["guichet_surete", "messagerie", "aml_banque", "journal_banque", "tableau_bord", "mes_contentieux", "mes_agents", "portefeuille", "securigage"], banque: "COFINA", compteId: "CPT-COFINA" },
+  { username: "tribunal", password: "tribunal2026", nom: "Juge — Chambre civile", service: "Tribunal de Grande Instance (Chambre civile)", views: ["guichet_surete", "messagerie", "tgi_commandements", "gels_judiciaires", "mes_contentieux", "dossiers_tribunal", "mes_agents", "portefeuille", "judiciaire"], compteId: "CPT-TGI" },
   { username: "huissier.test@sigef.cg", password: "huissier2026", nom: "Me. Jean Huissier", service: "Huissier de justice (Etude 001)", views: ["messagerie", "huissier_dashboard", "huissier_mandats", "huissier_mesures", "huissier_commandements"], isHuissier: true },
   { username: "ministre", password: "ministre2026", nom: "Le Ministre", service: "Cabinet du Ministre", views: ["messagerie", "conservation_fonciere", "validation_ministere", "cartographie", "dashboard", "cadastre", "titres", "cartes", "domaine", "guichet", "guichet_externe", "workflow", "dossiers_contentieux", "tresor", "comptes", "audit", "rh", "rapports", "carte_nationale", "assistant_ia", "laboratoire", "securigage", "judiciaire", "aml"], readOnly: true },
 ];
@@ -1113,6 +1115,8 @@ export default function SigefApp() {
           {view === "titres" && <Titres parcelles={parcelles} dossiers={dossiers} />}
 
           {view === "regisseur_acces" && currentUser.views.includes("regisseur_acces") && <RegisseurAcces currentUser={currentUser} supabase={supabase} />}
+
+          {view === "guichet_surete" && currentUser.views.includes("guichet_surete") && <GuichetSurete currentUser={currentUser} supabase={supabase} />}
 
           {view === "conservation_fonciere" && currentUser.views.includes("conservation_fonciere") && <ConservationFonciere currentUser={currentUser} />}
           {view === "parcelles_attente" && <ParcellesEnAttente parcelles={parcelles} onRafraichir={() => window.location.reload()} />}
