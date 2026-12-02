@@ -6,6 +6,7 @@ export const TYPES = {
   microfinance: { label: "Microfinance", pluriel: "Microfinances", code: "MFI", tone: "purple" },
   societe_capital: { label: "Société de capital", pluriel: "Sociétés de capital", code: "SCA", tone: "amber" },
   preteur_gages: { label: "Prêteur sur gages", pluriel: "Prêteurs sur gages", code: "PSG", tone: "amber" },
+  societe_bail: { label: "Société de bail", pluriel: "Sociétés de bail", code: "SBA", tone: "purple" },
   notaire: { label: "Notaire", pluriel: "Notaires", code: "NOT", tone: "emerald" },
   huissier: { label: "Huissier", pluriel: "Huissiers", code: "HUI", tone: "stone" },
   juge: { label: "Juge", pluriel: "Juges", code: "JUG", tone: "red" },
@@ -32,13 +33,14 @@ export const DROITS = {
 export const PROFILS = {
   banque: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs", "delegation", "dossier_client"] },
   microfinance: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs", "delegation", "dossier_client"] },
+  societe_bail: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs", "delegation"] },
   societe_capital: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs", "delegation"] },
   preteur_gages: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "gestion_utilisateurs", "delegation"] },
   notaire: { defaut: ["consult_registre", "acte_depot", "acte_suivi", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "acte_depot", "acte_suivi", "verif_certificat", "gestion_utilisateurs", "gage_mainlevee", "dossier_client"] },
   huissier: { defaut: ["consult_registre", "opposition_notif", "saisie_notif", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "opposition_notif", "saisie_notif", "acte_suivi", "verif_certificat", "gestion_utilisateurs"] },
   juge: { defaut: ["consult_registre", "opposition_notif", "saisie_notif", "decision_inscription", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "opposition_notif", "saisie_notif", "decision_inscription", "acte_suivi", "verif_certificat", "gestion_utilisateurs"] },
   avocat: { defaut: ["consult_registre", "dossier_client", "verif_certificat", "gestion_utilisateurs"], permis: ["consult_registre", "dossier_client", "acte_suivi", "verif_certificat", "gestion_utilisateurs", "delegation"] },
-  assurance: { defaut: ["consult_registre", "verif_certificat", "delegation", "gestion_utilisateurs"], permis: ["consult_registre", "verif_certificat", "delegation", "dossier_client", "gestion_utilisateurs"] },
+  assurance: { defaut: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "delegation", "gestion_utilisateurs"], permis: ["consult_registre", "gage_pose", "gage_mainlevee", "verif_certificat", "delegation", "dossier_client", "gestion_utilisateurs"] },
 };
 
 export const FORMULES = {
@@ -199,6 +201,8 @@ export const STRUCTURES_SEED = [
   mk("microfinance", 2, "Caisse Rurale du Pool", "AGR-COBAC-2020-201", "Kinkala", "Quartier administratif", "+242 05 522 77 88", "caisse@crpool-demo.cg", ["Loubaki", "Prosper", "Gérant", "p.loubaki@crpool-demo.cg", "crpool.admin"], "essentiel", 12, "suspendu", "2026-07-21"),
   mk("societe_capital", 1, "Congo Capital Participations SA", "RCCM-CG-BZV-2014-B-0871", "Brazzaville", "Immeuble Les Arcades, Plateau", "+242 06 633 99 00", "legal@ccp-demo.cg", ["Ondongo", "Hervé", "Secrétaire Général", "h.ondongo@ccp-demo.cg", "ccp.admin"], "institutionnel", 960, "actif", "2026-08-11"),
   mk("societe_capital", 2, "Société Foncière du Kouilou (SFK)", "RCCM-CG-PNR-2019-B-0245", "Pointe-Noire", "Zone industrielle de la Foire", "+242 05 566 12 34", "contact@sfk-demo.cg", ["Makosso", "Estelle", "Directrice Financière", "e.makosso@sfk-demo.cg", "sfk.admin"], "professionnel", 0, "attente", "2026-11-27"),
+  mk("societe_bail", 1, "Congo Leasing & Équipements SA", "RCCM-CG-BZV-2016-B-0318", "Brazzaville", "Avenue de l'Amitié, Plateau", "+242 06 644 21 21", "contact@cle-demo.cg", ["Ngoma", "Patrick", "Directeur Général", "p.ngoma@cle-demo.cg", "cle.admin"], "professionnel", 240, "actif", "2026-09-04"),
+  mk("societe_bail", 2, "Atlantique Bail Pointe-Noire", "RCCM-CG-PNR-2020-B-0102", "Pointe-Noire", "Boulevard Marien Ngouabi", "+242 05 577 18 18", "info@abpn-demo.cg", ["Moukala", "Sandrine", "Responsable juridique", "s.moukala@abpn-demo.cg", "abpn.admin"], "professionnel", 180, "actif", "2026-09-22"),
   mk("preteur_gages", 1, "Caisse de Prêts sur Gages Express", "AGR-PSG-2024-003", "Brazzaville", "Marché Total, Bacongo", "+242 06 699 41 41", "contact@gages-express-demo.cg", ["Moussavou", "Rodrigue", "Gérant", "r.moussavou@gages-demo.cg", "gages.express"], "essentiel", 120, "actif", "2026-09-22"),
   mk("preteur_gages", 2, "Crédit Gage Pointe-Noire", "AGR-PSG-2025-011", "Pointe-Noire", "Avenue Lumumba", "+242 05 512 52 52", "info@cgpn-demo.cg", ["Bitsindou", "Carine", "Directrice", "c.bitsindou@cgpn-demo.cg", "cgpn.admin"], "essentiel", 45, "actif", "2026-10-14"),
   mk("notaire", 1, "Étude de Maître Clarisse Bouanga, Notaire", "ONC-2009-031", "Brazzaville", "Rue Bayas, Centre-ville", "+242 06 644 21 21", "etude.bouanga@notaire-demo.cg", ["Bouanga", "Clarisse", "Notaire titulaire", "c.bouanga@notaire-demo.cg", "bouanga.notaire"], "professionnel", 410, "actif", "2026-06-25"),

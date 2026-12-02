@@ -1,24 +1,21 @@
-# Guichet de Sûreté — installation
+# Guichet de Sûreté — v4 (sécurisation foncière)
 
-Fichiers créés : `src/guichet/` (GuichetSurete.jsx, logic.js, ui.jsx, hash.js), `appliquer-guichet.mjs`, `guichet-registre.sql`.
-Fichiers modifiés : `src/regisseur/logic.js` et `src/regisseur/acces.js` (nouveau type « Prêteur sur gages » + accès au Guichet) ; `src/App.jsx` par le script (import, menu, rendu, accès des comptes cofina, mucodec, conservation, topographie, topographe, tribunal, notaire). Copie de sécurité : `src/App.jsx.avant-guichet`.
+Installation (depuis ~/sigef) : voir le message de livraison. `appliquer-guichet.mjs` n'est à lancer qu'à la première installation (déjà fait si le menu « Guichet de Sûreté » existe).
 
-## Étapes (dans Termux, depuis ~/sigef)
-1. `unzip -o guichet-surete.zip`
-2. `node appliquer-guichet.mjs`
-3. `npm run build`
-4. `git add -A && git commit -m "Guichet de Sûreté" && git push` (sans --force), puis Render > Manual Deploy.
-5. (Facultatif, pour partager l'état entre appareils) Supabase > SQL Editor : coller `guichet-registre.sql` > Run.
+## Principe
+Pas de simulation de crédit : ni durée, ni taux, ni échéancier, ni plafond, ni règle de remboursement. L'outil évalue la valeur nette du bien (3 niveaux),
+pilote la vérification (Cadastre + Conservation), le gel / sceau, la mainlevée, la réalisation conforme OHADA, et facture le service rendu.
 
-## Rôles
-- Prêteur : cofina (banque), mucodec (microfinance), ou structures créées par le Régisseur (dont « Prêteur sur gages »).
-- Techniciens : conservation (Conservation foncière, démo : peut aussi valider côté Cadastre), topographie/topographe (Cadastre).
-- Huissier / magistrat : comptes créés par le Régisseur (type Huissier / Juge) ; tribunal = magistrat.
-- Pour réinitialiser les données : bouton « Réinitialiser la démo » (compte prêteur).
-
-## Paramètres libres
-Durée du crédit, taux, quotité et tolérance avant huissier sont décidés par le prêteur (aucune règle imposée). La plateforme fournit seulement la valeur du bien (3 niveaux), calculée d'après la zone, la superficie, l'usage et, si la parcelle est bâtie, l'emprise, le nombre de niveaux, le standing et l'état. Au moins une photo du bien est obligatoire.
+## Contenu
+- Cartes de produits cliquables selon l'espace (Banque, Microfinance, Société de capitaux, Société de bail, Prêteur sur gages, Assureur, Huissier) — 32 produits / services.
+- Un clic ouvre le dossier pré-configuré : cadre de l'opération (badge partout : listes, journal, registre), champs de référence du produit, frais de service.
+- Photos avec légende, analyse automatique (terrain nu / maison / immeuble) : analyse locale de démonstration ; pour brancher une API vision, définir VITE_VISION_URL (POST {photos, declare} → {type, niveaux, etat, amenagement, confiance}).
+- Contrôles de cohérence (titre, superficie, identité, charges, doublon, photos vs bien, AML), décision technique : validation / complément / faux.
+- Gel / sceau (gage, gel conservatoire, gel exécutoire, gel conventionnel), mainlevée, transmission à l'huissier avec somme due déclarée, enchères OHADA, reliquat ou solde non couvert.
+- Huissier : saisine sur décision de justice, saisine conventionnelle (remise volontaire), conduite des enchères.
+- Facturation : base 100 000 FCFA (20 % Affaires foncières / 20 % DGID-Conservation / 60 % opérateur) × coefficient du produit, par tranche d'engagement / montant ; services additionnels ; forfaits ; rapport probant exportable.
+- Régisseur : nouveau type « Société de bail », accès des assureurs.
 
 ## Réserves
-Barème au m², ratios de couverture, délai du commandement (15 j), frais de vente et répartition par tranche sont indicatifs : à valider par le Domaine, la DGID et les juristes (procédure OHADA non certifiée). Droits appliqués côté navigateur uniquement ; l'état partagé Supabase est « dernier écrit gagne ».
-Pour que les régisseur-structures existantes voient « Prêteur sur gages » : « Réinitialiser la démo » du Régisseur.
+Barèmes, coûts de construction, prix au m², coefficients, frais de vente et délai du commandement sont indicatifs : à valider (Domaine, DGID, Affaires foncières, juristes). Droits appliqués côté navigateur ; état partagé « dernier écrit gagne ».
+Le registre Sécuri-Gage Foncier existant n'est pas modifié : le Guichet a son propre « Registre des sûretés » qui indique le cadre de chaque gel / sceau.

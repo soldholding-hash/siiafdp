@@ -1,12 +1,10 @@
 // Moteur métier du Guichet de Sûreté — fonctions pures, sans dépendance à l'état de l'ERP.
-// Paramètres (barème, plafonds, délais, frais) = valeurs indicatives de démonstration, à valider avec les autorités.
+// Aucune simulation de crédit : ni durée, ni taux, ni échéancier, ni règle de remboursement. L'outil évalue le bien,
+// pilote vérification, gel / sceau, mainlevée, réalisation OHADA, et facture le service rendu. Barèmes indicatifs de démonstration.
 import { sha256 } from "./hash";
+import { ESPACES, PRODUIT, SERVICES, baremeProduit, ligneService, typeGel, FORFAITS } from "./produits";
 
-export const PROFILS = {
-  banque: { label: "Banque", tone: "indigo", regle: "La plateforme fournit la valeur du bien ; l'octroi et la quotité du crédit relèvent de la banque", circuit: "Acte de mise en gage notarié — contrôle Cadastre + Conservation — sceau numérique" },
-  microfinance: { label: "Microfinance", tone: "purple", regle: "La plateforme fournit la valeur du bien ; l'octroi et la quotité du crédit relèvent de l'institution", circuit: "Convention de gage — contrôle Cadastre + Conservation — sceau numérique" },
-  preteur_gages: { label: "Prêteur sur gages", tone: "amber", regle: "La plateforme fournit la valeur du bien ; le montant prêté relève du prêteur", circuit: "Convention de gage simplifiée — contrôle Cadastre + Conservation — sceau numérique" },
-};
+export { ESPACES, PRODUITS, PRODUIT, TRANCHES, FAMILLES, SERVICES, FORFAITS, baremeProduit, typeGel } from "./produits";
 
 export const ZONES = [
   { id: "bzv_plateau", label: "Brazzaville — Plateau / Centre-ville", prixM2: 120000 },
@@ -50,68 +48,64 @@ export function evaluerCouverture(montant, est) {
   return { ratioMoyen: est.moyen ? m / est.moyen : 0, ratioRapide: est.rapide ? m / est.rapide : 0, surRapide: m > est.rapide, surMoyen: m > est.moyen, surMax: m > est.max, manque: Math.max(0, m - est.rapide) };
 }
 
-// Frais indicatifs par dossier — base 100 000 FCFA (20 % Affaires foncières / 20 % DGID-Conservation / 60 % opérateur), ajustée par tranche.
-export const TRANCHES = [
-  { max: 10000000, base: 100000, label: "jusqu'à 10 M FCFA" },
-  { max: 50000000, base: 150000, label: "10 à 50 M FCFA" },
-  { max: 200000000, base: 250000, label: "50 à 200 M FCFA" },
-  { max: Infinity, base: 400000, label: "au-delà de 200 M FCFA" },
-];
-export function repartition(montant) {
-  const t = TRANCHES.find((x) => Number(montant) <= x.max);
-  return { tranche: t.label, total: t.base, affaires: t.base * 0.2, dgid: t.base * 0.2, operateur: t.base * 0.6 };
-}
+export const repartition = (m, produit = "credit_classique") => baremeProduit(produit, m);
 
-export const PIECES = (profil) => [
-  { k: "identite", l: "Pièce d'identité de l'emprunteur", o: true },
-  { k: "titre", l: "Titre foncier ou attestation de propriété", o: true },
-  { k: "plan", l: "Plan cadastral / fiche parcellaire géoréférencée", o: true },
-  { k: "pv", l: "Procès-verbal de bornage", o: profil !== "preteur_gages" },
-  { k: "nonop", l: "Certificat de situation juridique / non-opposition", o: true },
-  { k: "contrat", l: "Contrat de prêt signé", o: true },
-  { k: "acte", l: profil === "banque" ? "Acte de mise en gage (notarié)" : "Convention de gage signée", o: true },
-];
+export const PIECES = (produitId) => {
+  const p = PRODUIT(produitId), l = [
+    { k: "identite", l: "Pièce d'identité du propriétaire / débiteur (ou RCCM)", o: true },
+    { k: "titre", l: "Titre foncier ou attestation de propriété", o: true },
+    { k: "plan", l: "Plan cadastral / fiche parcellaire géoréférencée", o: true },
+    { k: "pv", l: "Procès-verbal de bornage", o: false },
+    { k: "nonop", l: "Certificat de situation juridique / non-opposition", o: true },
+  ];
+  if (produitId === "saisine_justice") l.push({ k: "decision", l: "Décision de justice (ordonnance, jugement, titre exécutoire ou mesure conservatoire)", o: true });
+  else if (produitId === "saisine_volontaire") l.push({ k: "acte_remise", l: "Acte de remise volontaire / constat d'huissier", o: true });
+  else { l.push({ k: "contrat", l: "Contrat / convention d'engagement signé(e)", o: true }); if (p && p.famille !== "standard") l.push({ k: "justificatif", l: "Pièce justificative de l'adossement (facture, bon de commande, effet, contrat…)", o: true }); }
+  return l;
+};
 
 export const STATUTS = {
   depose: { l: "Déposé (non transmis)", tone: "stone" },
   en_controle: { l: "En contrôle technique", tone: "indigo" },
   complement_demande: { l: "Complément demandé", tone: "amber" },
-  gage_autorise: { l: "Gage autorisé — sceau à apposer", tone: "emerald" },
+  gage_autorise: { l: "Validé — gel / sceau à apposer", tone: "emerald" },
   rejete_faux: { l: "Rejeté — faux signalé", tone: "red" },
-  gage_actif: { l: "Gage actif — bien scellé", tone: "purple" },
+  gage_actif: { l: "Gel / sceau actif — bien verrouillé", tone: "purple" },
   mainlevee: { l: "Mainlevée — bien libéré", tone: "emerald" },
   transmis_huissier: { l: "Contentieux — chez l'huissier", tone: "red" },
-  realise: { l: "Gage réalisé (vente aux enchères)", tone: "stone" },
+  realise: { l: "Réalisé (vente aux enchères)", tone: "stone" },
 };
+export const TYPES_BIEN_LABEL = { terrain_nu: "Parcelle vide / terrain nu", maison: "Maison", immeuble: "Immeuble" };
 export const ETAPES_VENTE = { a_signifier: "Commandement à signifier", commandement_signifie: "Commandement signifié", vente_fixee: "Vente aux enchères fixée" };
 
 export const ROLES = {
-  preteur: "Prêteur (banque / microfinance / prêteur sur gages)", technicien_cadastre: "Technicien du Cadastre", technicien_conservation: "Technicien de la Conservation foncière",
+  preteur: "Structure financière (banque, microfinance, capitaux, bail, assureur, prêteur sur gages)", technicien_cadastre: "Technicien du Cadastre", technicien_conservation: "Technicien de la Conservation foncière",
   huissier: "Huissier de justice", magistrat: "Magistrat", notaire: "Notaire (consultation)", lecture: "Consultation",
 };
 export const PERMS = {
-  creer: ["preteur"], soumettre: ["preteur"], repondre: ["preteur"], sceller: ["preteur"], rembourser: ["preteur"], mainlevee: ["preteur"], avanceDemo: ["preteur"], constaterDefaut: ["preteur"],
+  creer: ["preteur", "huissier"], soumettre: ["preteur", "huissier"], repondre: ["preteur", "huissier"], sceller: ["preteur", "huissier"], mainlevee: ["preteur", "huissier"], constaterDefaut: ["preteur", "huissier"], forfait: ["preteur", "huissier"],
   controle: ["technicien_cadastre", "technicien_conservation"],
   signifier: ["huissier"], fixerVente: ["huissier"], adjuger: ["huissier"],
   suspendre: ["magistrat"], lever: ["magistrat"],
+  exporter: ["preteur", "huissier", "technicien_cadastre", "technicien_conservation", "magistrat", "notaire", "lecture"],
 };
 export const can = (role, a) => (PERMS[a] || []).includes(role);
 
-const TYPE_ROLE = { banque: ["preteur", "banque"], microfinance: ["preteur", "microfinance"], societe_capital: ["preteur", "banque"], preteur_gages: ["preteur", "preteur_gages"], huissier: ["huissier"], juge: ["magistrat"], notaire: ["notaire"], avocat: ["lecture"], assurance: ["lecture"] };
+const TYPE_ROLE = { banque: ["preteur", "banque"], microfinance: ["preteur", "microfinance"], societe_capital: ["preteur", "societe_capital"], societe_bail: ["preteur", "societe_bail"], preteur_gages: ["preteur", "preteur_gages"], assurance: ["preteur", "assureur"], huissier: ["huissier", "huissier"], juge: ["magistrat"], notaire: ["notaire"], avocat: ["lecture"] };
 export function roleGuichet(u = {}) {
   const compteId = u.compteId || `CPT-${u.username}`;
   const structure = u.banque || u.service || u.nom;
   const base = { compteId, structure, nom: u.nom };
   if (u.readOnly) return { ...base, role: "lecture" };
-  if (u.structureType && TYPE_ROLE[u.structureType]) { const [role, profil] = TYPE_ROLE[u.structureType]; return { ...base, role, profil, profilFixe: role === "preteur" }; }
+  if (u.structureType && TYPE_ROLE[u.structureType]) { const [role, espace] = TYPE_ROLE[u.structureType]; return { ...base, role, espace }; }
   switch (u.username) {
     case "conservation": return { ...base, role: "technicien_conservation", both: true };
     case "topographie": case "topographe": return { ...base, role: "technicien_cadastre" };
     case "tribunal": return { ...base, role: "magistrat" };
     case "notaire": return { ...base, role: "notaire" };
-    case "mucodec": return { ...base, role: "preteur", profil: "microfinance" };
-    case "cofina": return { ...base, role: "preteur", profil: "banque" };
-    default: return u.banque ? { ...base, role: "preteur", profil: "banque" } : { ...base, role: "lecture" };
+    case "mucodec": return { ...base, role: "preteur", espace: "microfinance" };
+    case "cofina": return { ...base, role: "preteur", espace: "banque" };
+    default: return u.banque ? { ...base, role: "preteur", espace: "banque" } : { ...base, role: "lecture" };
   }
 }
 
@@ -124,20 +118,25 @@ export const horodatage = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMon
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return ymd(d); };
-export const addMonths = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setMonth(d.getMonth() + n); return ymd(d); };
+const nf = (n) => Number(n).toLocaleString("fr-FR").replace(/[  ]/g, " ");
 
-export const totalDu = (montant, taux, duree) => Math.round(montant * (1 + (taux / 100) * (duree / 12)));
-export const remboursé = (d) => (d.gage ? d.gage.remboursements.reduce((t, r) => t + r.montant, 0) : 0);
-export const creanceRestante = (d) => (d.gage ? Math.max(0, d.gage.totalDu - remboursé(d)) : 0);
-export const delaiExpire = (d, today) => !!d.gage && today > addDays(d.gage.echeance, d.gage.grace);
 export function calculAdjudication(d, prix) {
-  const p = Number(prix), frais = Math.max(FRAIS_VENTE.min, Math.round(p * FRAIS_VENTE.taux)), net = Math.max(0, p - frais), creance = creanceRestante(d);
-  return { prix: p, frais, net, creance, payeCreancier: Math.min(net, creance), reliquat: Math.max(0, net - creance), soldeNonCouvert: Math.max(0, creance - net) };
+  const p = Number(prix), frais = Math.max(FRAIS_VENTE.min, Math.round(p * FRAIS_VENTE.taux)), net = Math.max(0, p - frais), du = d.contentieux?.sommeDue || 0;
+  return { prix: p, frais, net, sommeDue: du, payeCreancier: Math.min(net, du), reliquat: Math.max(0, net - du), soldeNonCouvert: Math.max(0, du - net) };
 }
 
-function journal(s, actor, type, ref, action, ts) {
+// ---- Facturation du service rendu ----
+export const totalFacture = (d) => {
+  const l = [d.frais, ...(d.services || [])];
+  return l.reduce((t, x) => ({ total: t.total + x.total, affaires: t.affaires + x.affaires, dgid: t.dgid + x.dgid, operateur: t.operateur + x.operateur }), { total: 0, affaires: 0, dgid: 0, operateur: 0 });
+};
+const facturer = (d, code, ts) => { const l = { ...ligneService(code), date: ts.slice(0, 10) }; d.services.push(l); return ` | Facturation : ${l.libelle} ${nf(l.total)} FCFA (Affaires foncières ${nf(l.affaires)} · DGID ${nf(l.dgid)} · opérateur ${nf(l.operateur)})`; };
+
+function journal(s, actor, type, ref, action, ts, fact = "") {
+  const d = s.dossiers.find((x) => x.id === ref);
+  const full = `${action}${d ? ` | Cadre : ${d.cadre}` : ""}${fact}`;
   const prev = s.audit[0]?.hash || "0".repeat(16), id = s.audit.length + 1;
-  s.audit.unshift({ id, ts, user: actor.nom, role: actor.role, type, ref, action, prevHash: prev, hash: sha256(`${id}|${ts}|${actor.nom}|${type}|${ref}|${action}|${prev}`).slice(0, 16) });
+  s.audit.unshift({ id, ts, user: actor.nom, role: actor.role, type, ref, produit: d?.produit || null, action: full, prevHash: prev, hash: sha256(`${id}|${ts}|${actor.nom}|${type}|${ref}|${full}|${prev}`).slice(0, 16) });
 }
 export function verifierChaine(audit) {
   const l = [...audit].reverse();
@@ -151,21 +150,44 @@ export function verifierChaine(audit) {
 const trouver = (s, id) => s.dossiers.find((d) => d.id === id);
 const mine = (d, a) => d.preteur.compteId === a.compteId;
 const hist = (d, ts, par, note) => d.historique.push({ ts, statut: d.statut, par, note });
-const nf = (n) => Number(n).toLocaleString("fr-FR").replace(/[  ]/g, " ");
+const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const ACTIFS_HORS = ["rejete_faux", "mainlevee", "realise"];
+
+export function controlesCoherence(s, d, ctx = {}) {
+  const l = [], t = ctx.titre;
+  if (!t) l.push({ k: "titre", l: "Référence du titre foncier", s: "info", detail: "Titre non retrouvé dans le registre de la Conservation (ce navigateur) — vérification manuelle par le technicien." });
+  else {
+    const ecart = Math.abs(Number(t.superficie) - d.titre.superficie) / Math.max(1, Number(t.superficie));
+    l.push({ k: "titre", l: "Référence du titre foncier", s: "ok", detail: `Titre ${t.numero} retrouvé (${t.statut}).` });
+    l.push({ k: "superficie", l: "Superficie déclarée / titre", s: ecart <= 0.02 ? "ok" : "alerte", detail: ecart <= 0.02 ? "Concordance de la superficie." : `Écart : déclarée ${nf(d.titre.superficie)} m² / titre ${nf(t.superficie)} m².` });
+    const nomT = norm(t.titulaire), nomD = norm(d.emprunteur.nom);
+    l.push({ k: "identite", l: "Identité du propriétaire / débiteur", s: nomT && (nomT.includes(nomD) || nomD.includes(nomT)) ? "ok" : "alerte", detail: nomT && (nomT.includes(nomD) || nomD.includes(nomT)) ? "Le nom correspond au titulaire inscrit." : `Titulaire inscrit : ${t.titulaire || "—"} ; déclaré : ${d.emprunteur.nom}.` });
+    l.push({ k: "charges", l: "Gages actifs / litiges au registre", s: t.nbCharges ? "alerte" : "ok", detail: t.nbCharges ? `${t.nbCharges} charge(s) active(s) inscrite(s) sur le titre.` : "Aucune charge active inscrite." });
+  }
+  const autres = s.dossiers.filter((x) => x.id !== d.id && x.titre.numero === d.titre.numero && !ACTIFS_HORS.includes(x.statut));
+  l.push({ k: "doublon", l: "Doublon / gel concurrent dans le Guichet", s: autres.length ? "alerte" : "ok", detail: autres.length ? `Autre dossier actif sur ce titre : ${autres.map((x) => x.id).join(", ")}.` : "Aucun autre dossier actif sur ce titre." });
+  const an = d.analyse;
+  if (!an) l.push({ k: "photos", l: "Photos / type de bien", s: "info", detail: "Analyse des photos non réalisée." });
+  else {
+    const bati = d.titre.bati, ecartNiv = Math.abs((an.niveaux || 0) - (bati ? d.titre.niveaux : 0));
+    const ok = (an.type === "terrain_nu") === !bati && ecartNiv <= 1;
+    l.push({ k: "photos", l: "Photos / type de bien", s: ok ? "ok" : "alerte", detail: ok ? "Les photos confirment le type de bien déclaré." : `Déclaré : ${bati ? `bâti (${d.titre.niveaux} niv.)` : "terrain nu"} ; photos : ${an.type === "terrain_nu" ? "terrain nu" : an.type === "maison" ? "maison" : "immeuble"}${an.niveaux ? ` (~${an.niveaux} niv.)` : ""}.` });
+  }
+  l.push({ k: "aml", l: "Conformité AML", s: d.montant >= 100000000 ? "alerte" : "ok", detail: d.montant >= 100000000 ? "Montant supérieur au seuil indicatif de vigilance renforcée (100 M FCFA) : justificatifs d'origine des fonds à vérifier." : "Aucun signal de vigilance sur l'identité ni le montant." });
+  return l;
+}
 
 const ACTIONS = {
   creer(s, a, p, ts, today) {
-    const pr = PROFILS[p.profil];
-    if (!pr) return { error: "Profil de structure prêteuse inconnu." };
-    if (a.profilFixe && a.profil !== p.profil) return { error: `Votre compte est rattaché au profil « ${PROFILS[a.profil].label} ».` };
-    const e = p.emprunteur || {}, t = p.titre || {};
-    if (!e.nom?.trim()) return { error: "Le nom de l'emprunteur est obligatoire." };
+    const prod = PRODUIT(p.produit);
+    if (!prod) return { error: "Choisissez le produit ou le service concerné." };
+    if (!ESPACES[a.espace]?.produits.includes(prod.id)) return { error: "Ce produit n'est pas proposé dans votre espace." };
+    const e = p.emprunteur || {}, t = p.titre || {}, refs = p.references || {};
+    if (!e.nom?.trim()) return { error: "Le nom du propriétaire / débiteur est obligatoire." };
     if (!e.piece?.trim()) return { error: "Le numéro de la pièce d'identité (ou du RCCM) est obligatoire." };
-    const montant = Number(p.montant), duree = Number(p.duree), taux = Number(p.taux), grace = Number(p.grace), sup = Number(t.superficie);
-    if (!Number.isInteger(montant) || montant <= 0) return { error: "Montant demandé invalide (entier positif en FCFA)." };
-    if (!Number.isInteger(duree) || duree <= 0 || duree > 600) return { error: "Durée du crédit à renseigner (nombre de mois, entier positif)." };
-    if (p.taux === "" || p.taux == null || !(taux >= 0 && taux <= 100)) return { error: "Taux annuel à renseigner (selon les conditions de votre structure)." };
-    if (p.grace === "" || p.grace == null || !Number.isInteger(grace) || grace < 0 || grace > 730) return { error: "Délai de tolérance avant transmission à l'huissier à renseigner (en jours, 0 si aucun)." };
+    const montant = Number(p.montant), sup = Number(t.superficie);
+    if (!Number.isInteger(montant) || montant <= 0) return { error: `${prod.montantLabel.replace(" (FCFA)", "")} invalide (entier positif en FCFA).` };
+    for (const r of prod.refs) if (!String(refs[r.k] ?? "").trim()) return { error: `Champ de référence obligatoire : ${r.l}.` };
     if (!t.numero?.trim()) return { error: "La référence du titre foncier est obligatoire." };
     if (!(sup > 0)) return { error: "La superficie doit être supérieure à zéro." };
     if (t.bati) {
@@ -174,28 +196,30 @@ const ACTIONS = {
     }
     const est = estimer({ zone: t.zone, superficie: sup, usage: t.usage, bati: t.bati, niveaux: t.niveaux, emprise: t.emprise, standing: t.standing, etat: t.etat });
     if (!est) return { error: "Choisissez la zone du bien." };
-    const cov = evaluerCouverture(montant, est);
     const photos = Array.isArray(p.photos) ? p.photos.filter((x) => x && typeof x.data === "string" && x.data.startsWith("data:image/")) : [];
     if (photos.length < 1) return { error: "Ajoutez au moins une photo du bien (façade, vue d'ensemble de la parcelle)." };
     if (photos.length > 8) return { error: "8 photos au maximum par dossier." };
     const num = t.numero.trim().toUpperCase();
-    const conflit = s.dossiers.find((d) => d.titre.numero === num && !["rejete_faux", "mainlevee", "realise"].includes(d.statut));
+    const conflit = s.dossiers.find((d) => d.titre.numero === num && !ACTIFS_HORS.includes(d.statut));
     if (conflit) return { error: `Ce titre foncier fait déjà l'objet d'un dossier de sûreté actif (${conflit.id}).` };
-    const manque = PIECES(p.profil).filter((x) => x.o && !p.pieces?.[x.k]);
+    const manque = PIECES(prod.id).filter((x) => x.o && !p.pieces?.[x.k]);
     if (manque.length) return { error: `Pièces obligatoires manquantes : ${manque.map((x) => x.l).join(" ; ")}.` };
     s.compteur += 1;
     const id = `GS-${today.slice(0, 4)}-${String(s.compteur).padStart(4, "0")}`;
     const zone = ZONES.find((z) => z.id === t.zone);
     const d = {
-      id, profil: p.profil, preteur: { nom: a.structure || a.nom, compteId: a.compteId },
+      id, produit: prod.id, cadre: prod.cadre, espace: a.espace, preteur: { nom: a.structure || a.nom, compteId: a.compteId, role: a.role },
       emprunteur: { nom: e.nom.trim(), type: e.type || "physique", piece: e.piece.trim(), telephone: (e.telephone || "").trim() },
-      montant, duree, taux, grace, titre: { numero: num, zone: t.zone, localisation: zone.label, superficie: sup, usage: t.usage || "residentiel", bati: !!t.bati, niveaux: t.bati ? Number(t.niveaux) : 0, emprise: t.bati ? Number(t.emprise) : 0, standing: t.standing || "standard", etat: t.etat || "bon" },
-      pieces: p.pieces, photos: photos.map((x) => ({ nom: String(x.nom || "photo").slice(0, 60), data: x.data })), estimation: est, couverture: cov, frais: repartition(montant),
-      statut: "depose", creeLe: today, controles: null, complements: [], historique: [],
+      montant, references: Object.fromEntries(prod.refs.map((r) => [r.k, String(refs[r.k]).trim()])),
+      titre: { numero: num, zone: t.zone, localisation: zone.label, superficie: sup, usage: t.usage || "residentiel", bati: !!t.bati, niveaux: t.bati ? Number(t.niveaux) : 0, emprise: t.bati ? Number(t.emprise) : 0, standing: t.standing || "standard", etat: t.etat || "bon" },
+      pieces: p.pieces, photos: photos.map((x) => ({ nom: String(x.nom || "photo").slice(0, 60), vue: String(x.vue || "Vue d'ensemble").slice(0, 40), data: x.data })), analyse: p.analyse || null,
+      estimation: est, couverture: evaluerCouverture(montant, est), frais: baremeProduit(prod.id, montant), services: [],
+      statut: "depose", creeLe: today, controles: null, coherence: [], complements: [], historique: [],
     };
-    hist(d, ts, a.nom, "Dossier déposé — estimation à 3 niveaux calculée");
+    hist(d, ts, a.nom, `Dossier déposé — cadre : ${prod.cadre} — estimation à 3 niveaux calculée`);
     s.dossiers.unshift(d);
-    journal(s, a, "depot", id, `Dépôt du dossier ${id} (${PROFILS[p.profil].label}) — ${nf(montant)} FCFA sur ${num}${cov.surRapide ? " — montant supérieur au prix de vente rapide" : ""}`, ts);
+    const f1 = facturer(d, "controle_prealable", ts), f2 = facturer(d, "adossement", ts);
+    journal(s, a, "depot", id, `Dépôt du dossier ${id} — ${nf(montant)} FCFA sur ${num}${d.couverture.surRapide ? " — montant supérieur au prix de vente rapide (information)" : ""}`, ts, `${f1}${f2}`);
     return { data: { id } };
   },
   soumettre(s, a, p, ts) {
@@ -205,8 +229,11 @@ const ACTIONS = {
     d.statut = "en_controle"; d.transmisLe = ts;
     d.accuse = `ACC-${d.id}-${sha256(d.id + ts).slice(0, 6).toUpperCase()}`;
     d.controles = { cadastre: { statut: "en_attente" }, conservation: { statut: "en_attente" } };
-    hist(d, ts, a.nom, "Dossier et pièces transmis aux techniciens du Cadastre et de la Conservation foncière");
-    journal(s, a, "transmission", d.id, `Transmission du dossier ${d.id} au Cadastre et à la Conservation foncière (accusé ${d.accuse})`, ts);
+    d.coherence = controlesCoherence(s, d, p.ctx || {});
+    d.factureLe = ts.slice(0, 10);
+    const al = d.coherence.filter((x) => x.s === "alerte").length;
+    hist(d, ts, a.nom, `Dossier, pièces et photos transmis aux techniciens du Cadastre et de la Conservation foncière — ${al} alerte(s) de cohérence`);
+    journal(s, a, "transmission", d.id, `Transmission du dossier ${d.id} au Cadastre et à la Conservation foncière (accusé ${d.accuse}) — ${al} alerte(s) de cohérence`, ts, ` | Facturation : frais de dossier ${nf(d.frais.total)} FCFA, tranche ${d.frais.tranche} (Affaires foncières ${nf(d.frais.affaires)} · DGID ${nf(d.frais.dgid)} · opérateur ${nf(d.frais.operateur)})`);
     return { data: { accuse: d.accuse } };
   },
   controle(s, a, p, ts) {
@@ -226,8 +253,8 @@ const ACTIONS = {
       journal(s, a, "controle", d.id, `Contrôle ${lib} conforme sur ${d.id}`, ts);
       if (d.controles.cadastre.statut === "valide" && d.controles.conservation.statut === "valide") {
         d.statut = "gage_autorise"; d.autoriseLe = ts;
-        hist(d, ts, "Système", "Validation technique complète — mise en gage autorisée");
-        journal(s, a, "autorisation", d.id, `Mise en gage autorisée pour ${d.id} (Cadastre + Conservation)`, ts);
+        hist(d, ts, "Système", "Validation technique complète — gel / sceau autorisé");
+        journal(s, a, "autorisation", d.id, `Gel / sceau autorisé pour ${d.id} (Cadastre + Conservation)`, ts);
       }
     } else if (p.decision === "complement") {
       const items = (p.items || []).map((x) => String(x).trim()).filter(Boolean);
@@ -260,55 +287,37 @@ const ACTIONS = {
   sceller(s, a, p, ts, today) {
     const d = trouver(s, p.id);
     if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
-    if (d.statut !== "gage_autorise") return { error: "La mise en gage n'est pas autorisée pour ce dossier." };
-    d.sceau = { numero: `SCEAU-${d.id}`, date: today, empreinte: sha256(`${d.id}|${d.titre.numero}|${d.montant}|${ts}`).slice(0, 16).toUpperCase() };
-    d.gage = { capital: d.montant, totalDu: totalDu(d.montant, d.taux, d.duree), echeance: addMonths(today, d.duree), grace: d.grace, remboursements: [] };
+    if (d.statut !== "gage_autorise") return { error: "Le gel / sceau n'est pas autorisé pour ce dossier." };
+    const type = typeGel(d);
+    d.sceau = { numero: `SCEAU-${d.id}`, type, date: today, empreinte: sha256(`${d.id}|${d.titre.numero}|${d.montant}|${ts}`).slice(0, 16).toUpperCase() };
     d.statut = "gage_actif";
-    hist(d, ts, a.nom, `Bien pris en gage — sceau numérique ${d.sceau.numero} apposé`);
-    journal(s, a, "sceau", d.id, `Sceau ${d.sceau.numero} apposé sur ${d.titre.numero} — bien verrouillé`, ts);
+    const f = facturer(d, "gel", ts);
+    hist(d, ts, a.nom, `${type} posé — sceau numérique ${d.sceau.numero} apposé`);
+    journal(s, a, "sceau", d.id, `${type} : sceau ${d.sceau.numero} apposé sur ${d.titre.numero} — bien verrouillé`, ts, f);
     return { data: { sceau: d.sceau } };
-  },
-  rembourser(s, a, p, ts, today) {
-    const d = trouver(s, p.id);
-    if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
-    if (d.statut !== "gage_actif") return { error: "Aucun gage actif sur ce dossier." };
-    const m = Number(p.montant);
-    if (!Number.isInteger(m) || m <= 0) return { error: "Montant invalide." };
-    if (m > creanceRestante(d)) return { error: `Le remboursement dépasse la créance restante (${nf(creanceRestante(d))} FCFA).` };
-    d.gage.remboursements.push({ date: today, montant: m, ref: (p.ref || "").trim() || "—" });
-    hist(d, ts, a.nom, `Remboursement de ${nf(m)} FCFA enregistré`);
-    journal(s, a, "remboursement", d.id, `Remboursement de ${nf(m)} FCFA sur ${d.id} — créance restante ${nf(creanceRestante(d))} FCFA`, ts);
-    return { data: {} };
   },
   mainlevee(s, a, p, ts, today) {
     const d = trouver(s, p.id);
     if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
-    if (d.statut !== "gage_actif") return { error: "Aucun gage actif à lever sur ce dossier." };
-    if (creanceRestante(d) > 0) return { error: `Mainlevée impossible : créance non soldée (${nf(creanceRestante(d))} FCFA restants).` };
-    d.statut = "mainlevee"; d.mainlevee = { date: today, ref: (p.ref || "").trim() || "—" };
-    hist(d, ts, a.nom, "Mainlevée — créance soldée, sceau levé, bien libéré");
-    journal(s, a, "mainlevee", d.id, `Mainlevée sur ${d.id} — sceau ${d.sceau.numero} levé`, ts);
-    return { data: {} };
-  },
-  avanceDemo(s, a, p, ts, today) {
-    const d = trouver(s, p.id);
-    if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
-    if (d.statut !== "gage_actif") return { error: "Aucun gage actif sur ce dossier." };
-    d.gage.echeance = addDays(today, -(d.gage.grace + 1)); d.gage.simule = true;
-    hist(d, ts, a.nom, "Simulation (démonstration) : échéance et délai de grâce dépassés");
-    journal(s, a, "simulation", d.id, `Simulation de démonstration : délai de grâce dépassé sur ${d.id}`, ts);
+    if (d.statut !== "gage_actif") return { error: "Aucun gel / sceau actif à lever sur ce dossier." };
+    if (!(p.ref || "").trim()) return { error: "Indiquez la référence de l'acte de mainlevée (engagement réglé)." };
+    d.statut = "mainlevee"; d.mainlevee = { date: today, ref: p.ref.trim() };
+    const f = facturer(d, "mainlevee", ts);
+    hist(d, ts, a.nom, "Mainlevée — engagement réglé, sceau levé, bien libéré");
+    journal(s, a, "mainlevee", d.id, `Mainlevée sur ${d.id} (réf. ${p.ref.trim()}) — sceau ${d.sceau.numero} levé`, ts, f);
     return { data: {} };
   },
   constaterDefaut(s, a, p, ts, today) {
     const d = trouver(s, p.id);
     if (!d || !mine(d, a)) return { error: "Dossier introuvable." };
-    if (d.statut !== "gage_actif") return { error: "Aucun gage actif sur ce dossier." };
-    if (!delaiExpire(d, today)) return { error: `Le délai de grâce n'est pas écoulé (échéance ${d.gage.echeance} + ${d.gage.grace} jours).` };
-    if (creanceRestante(d) <= 0) return { error: "La créance est soldée : prononcez la mainlevée." };
+    if (d.statut !== "gage_actif") return { error: "Aucun gel / sceau actif sur ce dossier." };
+    const du = Number(p.sommeDue);
+    if (!Number.isInteger(du) || du <= 0) return { error: "Indiquez la somme restant due, déclarée par le créancier (FCFA)." };
     d.statut = "transmis_huissier";
-    d.contentieux = { date: today, creance: creanceRestante(d), etape: "a_signifier", suspendu: false, huissier: (p.huissier || "").trim() || "Huissier de justice désigné" };
-    hist(d, ts, a.nom, `Défaut de paiement constaté — dossier transmis à l'huissier (créance ${nf(creanceRestante(d))} FCFA)`);
-    journal(s, a, "defaut", d.id, `Défaut constaté sur ${d.id} — transmission à l'huissier, créance ${nf(creanceRestante(d))} FCFA`, ts);
+    d.contentieux = { date: today, sommeDue: du, etape: "a_signifier", suspendu: false, huissier: a.role === "huissier" ? a.nom : (p.huissier || "").trim() || "Huissier de justice désigné", motif: (p.motif || "").trim() };
+    const f = facturer(d, "contentieux", ts);
+    hist(d, ts, a.nom, `Défaillance / exécution constatée — dossier transmis à l'huissier (somme due déclarée ${nf(du)} FCFA)`);
+    journal(s, a, "defaut", d.id, `Dossier ${d.id} transmis à l'huissier — somme due déclarée ${nf(du)} FCFA`, ts, f);
     return { data: {} };
   },
   signifier(s, a, p, ts, today) {
@@ -331,7 +340,7 @@ const ACTIONS = {
     if (!p.dateVente || p.dateVente < addDays(c.commandementLe, DELAI_COMMANDEMENT_JOURS)) return { error: `La vente ne peut être fixée avant l'expiration du délai du commandement (${DELAI_COMMANDEMENT_JOURS} jours, soit le ${addDays(c.commandementLe, DELAI_COMMANDEMENT_JOURS)}).` };
     if (!(p.lieu || "").trim()) return { error: "Indiquez le lieu de la vente." };
     c.etape = "vente_fixee"; c.vente = { date: p.dateVente, lieu: p.lieu.trim(), miseAPrix: prix, fixeLe: today };
-    hist(d, ts, a.nom, `Vente aux enchères fixée au ${p.dateVente} — mise à prix ${nf(prix)} FCFA`);
+    hist(d, ts, a.nom, `Vente aux enchères (OHADA) fixée au ${p.dateVente} — mise à prix ${nf(prix)} FCFA`);
     journal(s, a, "vente", d.id, `Vente aux enchères fixée (${p.dateVente}, ${p.lieu.trim()}) sur ${d.id} — mise à prix ${nf(prix)} FCFA`, ts);
     return { data: {} };
   },
@@ -345,9 +354,9 @@ const ACTIONS = {
     if (!(p.adjudicataire || "").trim()) return { error: "Indiquez l'adjudicataire." };
     const r = calculAdjudication(d, prix);
     d.resultat = { ...r, adjudicataire: p.adjudicataire.trim(), date: today, par: a.nom };
-    d.statut = "realise"; d.gage.leveLe = today;
+    d.statut = "realise"; d.sceauLeveLe = today;
     hist(d, ts, a.nom, `Adjudication à ${nf(prix)} FCFA — ${r.reliquat > 0 ? `reliquat propriétaire ${nf(r.reliquat)} FCFA` : `solde non couvert ${nf(r.soldeNonCouvert)} FCFA`}`);
-    journal(s, a, "adjudication", d.id, `Adjudication de ${d.titre.numero} à ${nf(prix)} FCFA (${p.adjudicataire.trim()}) — frais ${nf(r.frais)}, créancier ${nf(r.payeCreancier)}, reliquat ${nf(r.reliquat)}, solde non couvert ${nf(r.soldeNonCouvert)}`, ts);
+    journal(s, a, "adjudication", d.id, `Adjudication de ${d.titre.numero} à ${nf(prix)} FCFA (${p.adjudicataire.trim()}) — frais ${nf(r.frais)}, somme due ${nf(r.sommeDue)}, payé au créancier ${nf(r.payeCreancier)}, reliquat ${nf(r.reliquat)}, solde non couvert ${nf(r.soldeNonCouvert)}`, ts);
     return { data: { resultat: d.resultat } };
   },
   suspendre(s, a, p, ts) {
@@ -366,6 +375,23 @@ const ACTIONS = {
     c.suspendu = false;
     hist(d, ts, a.nom, "Suspension levée — la procédure peut reprendre");
     journal(s, a, "suspension", d.id, `Suspension levée sur ${d.id}`, ts);
+    return { data: {} };
+  },
+  exporter(s, a, p, ts) {
+    const d = trouver(s, p.id);
+    if (!d) return { error: "Dossier introuvable." };
+    const facture = mine(d, a);
+    const f = facture ? facturer(d, "rapport", ts) : " | Facturation : export hors compte propriétaire du dossier — non facturé";
+    hist(d, ts, a.nom, "Rapport probant horodaté exporté");
+    journal(s, a, "export", d.id, `Rapport probant exporté pour ${d.id}`, ts, f);
+    return { data: { facture } };
+  },
+  forfait(s, a, p, ts, today) {
+    const f = FORFAITS.find((x) => x.id === p.formule);
+    if (!f) return { error: "Formule inconnue." };
+    s.forfaits = s.forfaits || {};
+    s.forfaits[a.compteId] = { formule: f.id, depuis: today, structure: a.structure || a.nom };
+    journal(s, a, "forfait", "—", `Souscription du ${f.l.toLowerCase()} (${nf(f.montant)} FCFA, ${f.incl}) par ${a.structure || a.nom}`, ts);
     return { data: {} };
   },
 };
@@ -387,28 +413,29 @@ export function run(state, actor, name, payload = {}, now = new Date()) {
 export function visibles(state, actor) {
   const l = state.dossiers;
   if (actor.role === "preteur") return l.filter((d) => d.preteur.compteId === actor.compteId);
-  if (actor.role === "huissier") return l.filter((d) => ["transmis_huissier", "realise"].includes(d.statut));
+  if (actor.role === "huissier") return l.filter((d) => d.preteur.compteId === actor.compteId || ["transmis_huissier", "realise"].includes(d.statut));
   if (actor.role === "magistrat") return l.filter((d) => ["transmis_huissier", "realise", "rejete_faux"].includes(d.statut));
   return l;
 }
 export function aTraiter(state, actor) {
-  const l = visibles(state, actor);
+  const l = visibles(state, actor), propre = (d) => d.preteur.compteId === actor.compteId;
   switch (actor.role) {
     case "technicien_cadastre": return l.filter((d) => d.statut === "en_controle" && d.controles.cadastre.statut === "en_attente");
     case "technicien_conservation": return l.filter((d) => d.statut === "en_controle" && (d.controles.conservation.statut === "en_attente" || (actor.both && d.controles.cadastre.statut === "en_attente")));
-    case "huissier": return l.filter((d) => d.statut === "transmis_huissier" && !d.contentieux.suspendu);
+    case "huissier": return l.filter((d) => (d.statut === "transmis_huissier" && !d.contentieux.suspendu) || (propre(d) && ["depose", "complement_demande", "gage_autorise"].includes(d.statut)));
     case "magistrat": return l.filter((d) => d.statut === "transmis_huissier");
-    case "preteur": return l.filter((d) => ["complement_demande", "gage_autorise"].includes(d.statut) || d.statut === "depose");
+    case "preteur": return l.filter((d) => ["complement_demande", "gage_autorise", "depose"].includes(d.statut));
     default: return [];
   }
 }
 export function stats(state) {
   const l = state.dossiers, n = (st) => l.filter((d) => d.statut === st).length;
+  const factures = l.filter((d) => !["depose"].includes(d.statut) || d.services.length).map(totalFacture);
   return {
     total: l.length, enControle: n("en_controle"), complements: n("complement_demande"), autorises: n("gage_autorise"), faux: n("rejete_faux"), actifs: n("gage_actif"),
     mainlevees: n("mainlevee"), contentieux: n("transmis_huissier"), realises: n("realise"),
-    encours: l.filter((d) => d.statut === "gage_actif" || d.statut === "transmis_huissier").reduce((t, d) => t + creanceRestante(d), 0),
-    fraisOperateur: l.filter((d) => !["depose", "rejete_faux"].includes(d.statut)).reduce((t, d) => t + d.frais.operateur, 0),
+    engages: l.filter((d) => d.statut === "gage_actif" || d.statut === "transmis_huissier").reduce((t, d) => t + d.montant, 0),
+    fraisOperateur: factures.reduce((t, x) => t + x.operateur, 0), fraisTotal: factures.reduce((t, x) => t + x.total, 0),
   };
 }
 
@@ -426,52 +453,50 @@ export function lireTitre(numero) {
 }
 
 // ---- Données de démonstration, produites par le moteur lui-même (journal chaîné cohérent) ----
-const T = (n) => ({ role: "technicien_conservation", nom: "R. Ondongo", both: false, compteId: "CPT-CONSERVATION", structure: "Conservation foncière", _n: n });
 export function seedState() {
-  let st = { version: 1, rev: 0, compteur: 0, dossiers: [], audit: [] };
+  let st = { version: 2, rev: 0, compteur: 0, dossiers: [], audit: [], forfaits: {} };
   const go = (actor, name, payload, d) => { const r = run(st, actor, name, payload, new Date(`${d}T09:30:00`)); if (!r.ok) throw new Error(`seed ${name}: ${r.error}`); st = r.state; return r.data; };
-  const COF = { role: "preteur", nom: "Agent COFINA", compteId: "CPT-COFINA", structure: "COFINA", profil: "banque" };
-  const MUC = { role: "preteur", nom: "Agent MUCODEC", compteId: "CPT-MUCODEC", structure: "MUCODEC", profil: "microfinance" };
-  const PSG = { role: "preteur", nom: "Rodrigue Moussavou", compteId: "CPT-REG-PSG-001", structure: "Caisse de Prêts sur Gages Express", profil: "preteur_gages", profilFixe: true };
-  const BEB = { role: "preteur", nom: "Armand Tchicaya", compteId: "CPT-REG-BNQ-002", structure: "Banque d'Épargne du Bassin (BEB)", profil: "banque" };
-  const CAD = { role: "technicien_cadastre", nom: "Brigade Topographique", compteId: "CPT-CADASTRE", structure: "Cadastre" };
-  const CON = { role: "technicien_conservation", nom: "R. Ondongo", compteId: "CPT-CONSERVATION", structure: "Conservation foncière" };
-  const HUI = { role: "huissier", nom: "Me Gaston Ndinga", compteId: "CPT-REG-HUI-001", structure: "Étude Ndinga" };
-  const photosDemo = [{ nom: "photo-demo.svg", data: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='200'%3E%3Crect width='320' height='200' fill='%23e7e5e4'/%3E%3Cpath d='M60 150h200v-60l-100-50-100 50z' fill='%23d6a85c'/%3E%3Ctext x='160' y='185' font-size='12' text-anchor='middle' fill='%2357534e'%3EPhoto de d%C3%A9monstration%3C/text%3E%3C/svg%3E" }];
-  const pieces = (pr) => Object.fromEntries(PIECES(pr).map((x) => [x.k, true]));
-  const dossier = (A, pr, nom, piece, montant, duree, taux, titre, zone, sup, usage, bati, date) => go(A, "creer", { photos: photosDemo, profil: pr, grace: { banque: 90, microfinance: 60, preteur_gages: 30 }[pr], emprunteur: { nom, type: "physique", piece, telephone: "+242 06 000 00 00" }, montant, duree, taux, titre: { numero: titre, zone, superficie: sup, usage, bati, emprise: bati ? Math.round(sup / 3) : 0, niveaux: bati ? 2 : 0, standing: "standard", etat: "bon" }, pieces: pieces(pr) }, date).id;
+  const A = (role, nom, compteId, structure, espace, extra = {}) => ({ role, nom, compteId, structure, espace, ...extra });
+  const COF = A("preteur", "Agent COFINA", "CPT-COFINA", "COFINA", "banque"), MUC = A("preteur", "Agent MUCODEC", "CPT-MUCODEC", "MUCODEC", "microfinance");
+  const PSG = A("preteur", "Rodrigue Moussavou", "CPT-REG-PSG-001", "Caisse de Prêts sur Gages Express", "preteur_gages"), BEB = A("preteur", "Armand Tchicaya", "CPT-REG-BNQ-002", "Banque d'Épargne du Bassin (BEB)", "banque");
+  const CCP = A("preteur", "Hervé Ondongo", "CPT-REG-SCA-001", "Congo Capital Participations SA", "societe_capital"), CLE = A("preteur", "Patrick Ngoma", "CPT-REG-SBA-001", "Congo Leasing & Équipements SA", "societe_bail");
+  const AGC = A("preteur", "Frédéric Samba", "CPT-REG-ASS-001", "Assurances Générales du Congo (AGC)", "assureur"), HUI = A("huissier", "Me Gaston Ndinga", "CPT-REG-HUI-001", "Étude Ndinga", "huissier");
+  const CAD = A("technicien_cadastre", "Brigade Topographique", "CPT-CADASTRE", "Cadastre"), CON = A("technicien_conservation", "R. Ondongo", "CPT-CONSERVATION", "Conservation foncière");
+  const photosDemo = [{ nom: "photo-demo.svg", vue: "Vue d'ensemble", data: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='200'%3E%3Crect width='320' height='200' fill='%23e7e5e4'/%3E%3Cpath d='M60 150h200v-60l-100-50-100 50z' fill='%23d6a85c'/%3E%3Ctext x='160' y='185' font-size='12' text-anchor='middle' fill='%2357534e'%3EPhoto de d%C3%A9monstration%3C/text%3E%3C/svg%3E" }];
+  const refsAuto = (prod) => Object.fromEntries(prod.refs.map((r) => [r.k, r.options ? (r.k === "typeDecision" ? "Titre exécutoire" : r.options[0]) : r.type === "date" ? "2027-01-15" : `${r.l.slice(0, 14)} DEMO-001`]));
+  const dossier = (Ac, produit, nom, piece, montant, titre, zone, sup, usage, bati, date) => {
+    const prod = PRODUIT(produit);
+    return go(Ac, "creer", { produit, references: refsAuto(prod), photos: photosDemo, emprunteur: { nom, type: "physique", piece, telephone: "+242 06 000 00 00" }, montant, titre: { numero: titre, zone, superficie: sup, usage, bati, emprise: bati ? Math.round(sup / 3) : 0, niveaux: bati ? 2 : 0, standing: "standard", etat: "bon" }, pieces: Object.fromEntries(PIECES(produit).map((x) => [x.k, true])) }, date).id;
+  };
   const valider = (id, d) => { go(CAD, "controle", { id, poste: "cadastre", decision: "valide" }, d); go(CON, "controle", { id, poste: "conservation", decision: "valide" }, d); };
 
-  // 1. Gage actif (banque)
-  let id = dossier(COF, "banque", "SCI Les Palmiers", "RCCM CG-BZV-01-2018-B-0412", 80000000, 60, 9, "TF-BZV-2023-00177", "bzv_plateau", 600, "commercial", true, "2026-08-10");
+  let id = dossier(COF, "affacturage", "SCI Les Palmiers", "RCCM CG-BZV-01-2018-B-0412", 80000000, "TF-BZV-2023-00177", "bzv_plateau", 600, "commercial", true, "2026-08-10");
   go(COF, "soumettre", { id }, "2026-08-10"); valider(id, "2026-08-12"); go(COF, "sceller", { id }, "2026-08-13");
-  go(COF, "rembourser", { id, montant: 4000000, ref: "VIR-0926" }, "2026-10-05");
-  // 2. En contrôle (cadastre validé, conservation en attente)
-  id = dossier(MUC, "microfinance", "Mme Nzaba Judith", "CNI 2015-BZV-77812", 8000000, 24, 18, "TF-BZV-2023-00178", "bzv_talangai", 800, "residentiel", false, "2026-11-24");
+  id = dossier(MUC, "microcredit", "Mme Nzaba Judith", "CNI 2015-BZV-77812", 8000000, "TF-BZV-2023-00178", "bzv_talangai", 800, "residentiel", false, "2026-11-24");
   go(MUC, "soumettre", { id }, "2026-11-24"); go(CAD, "controle", { id, poste: "cadastre", decision: "valide" }, "2026-11-26");
-  // 3. Complément demandé (prêteur sur gages)
-  id = dossier(PSG, "preteur_gages", "M. Okemba Fidèle", "CNI 2012-BZV-30145", 3000000, 6, 24, "TF-BZV-2024-00310", "bzv_mfilou", 600, "residentiel", false, "2026-11-25");
+  id = dossier(PSG, "pret_gage_rapide", "M. Okemba Fidèle", "CNI 2012-BZV-30145", 3000000, "TF-BZV-2024-00310", "bzv_mfilou", 600, "residentiel", false, "2026-11-25");
   go(PSG, "soumettre", { id }, "2026-11-25");
   go(CON, "controle", { id, poste: "conservation", decision: "complement", items: ["Certificat de non-opposition datant de moins de 3 mois", "Procès-verbal de bornage contradictoire signé des riverains"], motif: "Pièces absentes ou périmées" }, "2026-11-27");
-  // 4. Faux signalé (banque)
-  id = dossier(BEB, "banque", "M. Loemba Gaspard", "CNI 2010-PNR-11902", 20000000, 36, 9, "TF-PNR-2021-00555", "pnr_lumumba", 700, "residentiel", false, "2026-11-18");
+  id = dossier(BEB, "credit_documentaire", "M. Loemba Gaspard", "CNI 2010-PNR-11902", 20000000, "TF-PNR-2021-00555", "pnr_lumumba", 700, "residentiel", false, "2026-11-18");
   go(BEB, "soumettre", { id }, "2026-11-18");
   go(CAD, "controle", { id, poste: "cadastre", decision: "faux", motif: "Le plan présenté ne correspond à aucune parcelle enregistrée ; les coordonnées sont incohérentes avec la zone indiquée." }, "2026-11-20");
-  // 5. Gage autorisé, sceau à apposer
-  id = dossier(COF, "banque", "Ets. Mpassi & Fils", "RCCM CG-BZV-01-2016-B-0233", 40000000, 36, 9, "TF-BZV-2022-00201", "bzv_makelekele", 2400, "commercial", false, "2026-11-28");
+  id = dossier(COF, "pret_terme", "Ets. Mpassi & Fils", "RCCM CG-BZV-01-2016-B-0233", 40000000, "TF-BZV-2022-00201", "bzv_makelekele", 2400, "commercial", false, "2026-11-28");
   go(COF, "soumettre", { id }, "2026-11-28"); valider(id, "2026-11-30");
-  // 6. Défaut — huissier, commandement signifié
-  id = dossier(MUC, "microfinance", "M. Biyoudi Clément", "CNI 2009-BZV-55120", 15000000, 12, 18, "TF-BZV-2024-00098", "bzv_ouenze", 700, "residentiel", true, "2025-09-01");
+  id = dossier(MUC, "avance_marche_local", "M. Biyoudi Clément", "CNI 2009-BZV-55120", 15000000, "TF-BZV-2024-00098", "bzv_ouenze", 700, "residentiel", true, "2025-09-01");
   go(MUC, "soumettre", { id }, "2025-09-01"); valider(id, "2025-09-03"); go(MUC, "sceller", { id }, "2025-09-04");
-  go(MUC, "rembourser", { id, montant: 5000000, ref: "VIR-1025" }, "2025-12-10");
-  go(MUC, "constaterDefaut", { id, huissier: "Étude de Maître Gaston Ndinga" }, "2026-11-12");
+  go(MUC, "constaterDefaut", { id, sommeDue: 12700000, motif: "Avance non régularisée à l'issue du marché", huissier: "Étude de Maître Gaston Ndinga" }, "2026-11-12");
   go(HUI, "signifier", { id }, "2026-11-20");
-  // 7. Gage réalisé aux enchères (reliquat propriétaire)
-  id = dossier(PSG, "preteur_gages", "Mme Tsiba Rosalie", "CNI 2011-BZV-90021", 5000000, 6, 24, "TF-BZV-2024-00412", "bzv_bacongo", 500, "residentiel", true, "2025-03-03");
+  id = dossier(PSG, "pret_gage_rapide", "Mme Tsiba Rosalie", "CNI 2011-BZV-90021", 5000000, "TF-BZV-2024-00412", "bzv_bacongo", 500, "residentiel", true, "2025-03-03");
   go(PSG, "soumettre", { id }, "2025-03-03"); valider(id, "2025-03-05"); go(PSG, "sceller", { id }, "2025-03-06");
-  go(PSG, "constaterDefaut", { id }, "2025-11-20");
-  go(HUI, "signifier", { id }, "2025-11-25");
+  go(PSG, "constaterDefaut", { id, sommeDue: 6200000 }, "2025-11-20"); go(HUI, "signifier", { id }, "2025-11-25");
   go(HUI, "fixerVente", { id, dateVente: "2025-12-18", lieu: "Salle des ventes du Tribunal de Grande Instance de Brazzaville", miseAPrix: 15000000 }, "2025-11-26");
   go(HUI, "adjuger", { id, prix: 21000000, adjudicataire: "M. Ibara Constant" }, "2025-12-18");
+  id = dossier(HUI, "saisine_justice", "M. Bakala Honoré", "CNI 2008-BZV-40233", 30000000, "TF-BZV-2025-00620", "bzv_moungali", 500, "residentiel", false, "2026-10-20");
+  go(HUI, "soumettre", { id }, "2026-10-20"); valider(id, "2026-10-23"); go(HUI, "sceller", { id }, "2026-10-24");
+  id = dossier(CCP, "lbo", "Société Immobilière du Plateau SA", "RCCM CG-BZV-01-2012-B-0777", 600000000, "TF-BZV-2026-00033", "bzv_plateau", 3000, "commercial", true, "2026-11-26");
+  go(CCP, "soumettre", { id }, "2026-11-26");
+  id = dossier(CLE, "credit_bail", "Ets. Transports Kouilou", "RCCM CG-PNR-01-2019-B-0455", 90000000, "TF-PNR-2024-00208", "pnr_centre", 800, "commercial", true, "2026-11-10");
+  go(CLE, "soumettre", { id }, "2026-11-10"); valider(id, "2026-11-13"); go(CLE, "sceller", { id }, "2026-11-14");
+  dossier(AGC, "recours_sinistre", "M. Zonzolo Pascal", "CNI 2013-BZV-88120", 45000000, "TF-BZV-2025-00811", "bzv_potopoto", 500, "residentiel", false, "2026-11-30");
   return st;
 }

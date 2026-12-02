@@ -58,7 +58,7 @@ export function EchelleValeur({ est, montant }) {
       {m > 0 && (
         <g>
           <path d={`M${X(m)} 44 l-6 -10 h12 z`} fill="#1c1917" />
-          <text x={Math.min(Math.max(X(m), 60), 340)} y="24" textAnchor="middle" fontSize="10" fontWeight="600" fill="#1c1917">Demandé : {court(m)}</text>
+          <text x={Math.min(Math.max(X(m), 60), 340)} y="24" textAnchor="middle" fontSize="10" fontWeight="600" fill="#1c1917">Engagé : {court(m)}</text>
         </g>)}
     </svg>
   );
@@ -125,7 +125,7 @@ export function Circuit({ statut }) {
 // Cascade du décompte d'adjudication
 export function Cascade({ r }) {
   const max = Math.max(r.prix, 1), W = 320, X = (v) => (v / max) * W;
-  const lignes = [["Prix d'adjudication", 0, r.prix, COUL.stone], ["Frais de vente", r.prix - r.frais, r.frais, COUL.amber], ["Créance du prêteur payée", r.prix - r.frais - r.payeCreancier, r.payeCreancier, COUL.indigo], ["Reliquat au propriétaire", 0, r.reliquat, COUL.emerald]];
+  const lignes = [["Prix d'adjudication", 0, r.prix, COUL.stone], ["Frais de vente", r.prix - r.frais, r.frais, COUL.amber], ["Somme due payée au créancier", r.prix - r.frais - r.payeCreancier, r.payeCreancier, COUL.indigo], ["Reliquat au propriétaire", 0, r.reliquat, COUL.emerald]];
   return (
     <svg viewBox="0 0 440 130" className="w-full" role="img" aria-label="Décompte de l'adjudication">
       {lignes.map(([l, debut, v, c], i) => (
